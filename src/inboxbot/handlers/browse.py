@@ -8,6 +8,7 @@ from ..ui import (
     card,
     confirm_kb,
     current_item_id,
+    edit_prompt,
     fmt_ts,
     parse_duration,
     read_page,
@@ -160,10 +161,8 @@ async def card_action(cb: CallbackQuery, bot: Bot, repo: Repo, user: dict) -> No
         await cb.answer()
         return
     elif act == 'e' and item:
-        prompt = await bot.send_message(
-            cb.from_user.id,
-            f'✏️ Пришли новый текст для #{iid}. Он станет заголовком и содержимым.\n/cancel — отмена',
-        )
+        text, kb = edit_prompt(item)
+        prompt = await bot.send_message(cb.from_user.id, text, reply_markup=kb)
         repo.set_aux(uid, prompt.message_id)
         repo.set_edit(uid, iid)
         await cb.answer()

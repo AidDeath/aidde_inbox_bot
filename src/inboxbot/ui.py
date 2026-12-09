@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Any
 
 from aiogram.exceptions import TelegramBadRequest
+from aiogram.types import CopyTextButton
 from aiogram.types import InlineKeyboardButton as Btn
 from aiogram.types import InlineKeyboardMarkup
 
@@ -160,6 +161,28 @@ def confirm_kb(iid: int) -> InlineKeyboardMarkup:
             [Btn(text='🗑 Удалить навсегда', callback_data=f'c:D:{iid}'), Btn(text='Отмена', callback_data=f'c:x:{iid}')]
         ]
     )
+
+
+COPY_BUTTON_LIMIT = 256
+PROMPT_LIMIT = 3300
+
+
+def edit_prompt(item: dict) -> tuple[str, InlineKeyboardMarkup]:
+    source = (item['note'] or item['title'] or '').strip()
+    shown = source
+    while len(esc(shown)) > PROMPT_LIMIT and shown:
+        shown = shown[: len(shown) * 3 // 4]
+    cut = ' …' if shown != source else ''
+    text = (
+        f'✏️ Редактирование #{item["id"]}\n'
+        'Пришли новый текст — он станет заголовком и содержимым.\n'
+        'Текст ниже можно скопировать нажатием на него.\n\n'
+        f'<code>{esc(shown)}</code>{cut}\n\n/cancel — отмена'
+    )
+    rows = []
+    if source and len(source) <= COPY_BUTTON_LIMIT:
+        rows.append([Btn(text='📋 Скопировать текст', copy_text=CopyTextButton(text=source))])
+    return text, InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def card(repo: Repo, uid: int, view: dict) -> tuple[str, InlineKeyboardMarkup | None, int | None]:
