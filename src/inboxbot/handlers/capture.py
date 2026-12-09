@@ -3,6 +3,7 @@ import logging
 import re
 
 from aiogram import Bot, F, Router
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import Message, ReactionTypeEmoji
 
 from ..fetch import domain_of, extract_urls, fetch_preview, normalize_url, url_hash
@@ -114,8 +115,8 @@ async def apply_edit(message: Message, bot: Bot, repo: Repo, uid: int, iid: int,
     repo.add_tags(iid, hashtags(text))
     await drop_aux(bot, repo, uid)
     try:
-        await bot.set_message_reaction(message.chat.id, message.message_id, reaction=[ReactionTypeEmoji(emoji='👌')])
-    except Exception:
+        await message.delete()
+    except TelegramBadRequest:
         pass
     await refresh_stored(bot, repo, uid)
 
