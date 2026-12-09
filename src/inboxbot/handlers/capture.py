@@ -9,6 +9,7 @@ from aiogram.types import Message, ReactionTypeEmoji
 from ..classify import apply_auto, hashtag_category
 from ..items import create_text_item, fetch_link, spawn
 from ..ocr import ocr_item
+from ..transcribe import MAX_SECONDS, transcribe_item
 from ..repo import Repo
 from ..ui import ago, esc, refresh_stored, trunc
 from .browse import drop_aux
@@ -177,3 +178,5 @@ async def on_media(message: Message, bot: Bot, repo: Repo, rules, user: dict) ->
     await message.reply(f'✅ Сохранил #{iid}')
     if kind == 'photo':
         spawn(ocr_item(bot, repo, iid))
+    elif kind == 'voice' and message.voice.duration <= MAX_SECONDS:
+        spawn(transcribe_item(bot, repo, iid))

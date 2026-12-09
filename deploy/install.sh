@@ -51,6 +51,11 @@ UV_BIN="$(command -v uv)"
 log 'Устанавливаю зависимости (uv sync)'
 (cd "$APP_DIR" && uv sync --frozen)
 
+# 3b. Модель распознавания голоса (base, ~150 МБ), чтобы первое голосовое не ждало загрузки
+log 'Загружаю модель распознавания голоса (whisper base)'
+(cd "$APP_DIR" && uv run python -c "from faster_whisper import download_model; download_model('base', output_dir='data/models')") \
+    || warn 'Модель не загружена, загрузится при первом голосовом сообщении'
+
 # 4. .env: создаём интерактивно, если его нет
 if [[ ! -f "$APP_DIR/.env" ]]; then
     log 'Создаю .env'

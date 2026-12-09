@@ -4,10 +4,11 @@ import logging
 import shutil
 import subprocess
 
+from .heavy import HEAVY
+
 log = logging.getLogger(__name__)
 WANTED_LANGS = ('rus', 'eng')
 OCR_TIMEOUT = 60
-_lock = asyncio.Semaphore(1)
 
 
 @functools.lru_cache(maxsize=1)
@@ -28,7 +29,7 @@ async def recognize(image: bytes) -> str:
     langs = languages()
     if not langs:
         return ''
-    async with _lock:
+    async with HEAVY:
         proc = await asyncio.create_subprocess_exec(
             'tesseract', 'stdin', 'stdout', '-l', langs,
             stdin=asyncio.subprocess.PIPE,

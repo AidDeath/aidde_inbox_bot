@@ -5,7 +5,9 @@ description = "Общий инбокс ссылок, заметок и файл�
 requires-python = ">=3.13"
 dependencies = [
     "aiogram>=3.13,<4",
+    "av>=11,<16",
     "beautifulsoup4>=4.12",
+    "faster-whisper>=1.2.1",
     "httpx>=0.27",
     "lxml>=5.2",
     "pydantic-settings>=2.4",
