@@ -7,7 +7,8 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import Message, ReactionTypeEmoji
 
 from ..classify import apply_auto, hashtag_category
-from ..fetch import domain_of, extract_urls, fetch_preview, normalize_url, url_hash
+from ..items import create_text_item, fetch_link, spawn
+from ..ocr import ocr_item
 from ..repo import Repo
 from ..ui import ago, esc, refresh_stored, trunc
 from .browse import drop_aux
@@ -17,16 +18,9 @@ router = Router(name='capture')
 
 HASHTAG_ONLY_RE = re.compile(r'^\s*(?:[-−]?#[\w\-]{2,40}\s*)+$')
 MEDIA = F.photo | F.document | F.video | F.voice | F.audio | F.video_note | F.animation
-background: set[asyncio.Task] = set()
 ALBUM_WAIT = 1.5
 albums: dict[str, list[Message]] = {}
 album_timers: dict[str, asyncio.Task] = {}
-
-
-def spawn(coro) -> None:
-    task = asyncio.create_task(coro)
-    background.add(task)
-    task.add_done_callback(background.discard)
 
 
 async def apply_hashtags_to_current(bot: Bot, repo: Repo, rules, uid: int, text: str) -> list[str]:
@@ -71,62 +65,29 @@ async def apply_edit(message: Message, bot: Bot, repo: Repo, rules, uid: int, ii
     await refresh_stored(bot, repo, uid)
 
 
-async def enrich_link(repo: Repo, rules, iid: int, reply: Message) -> None:
-    item = repo.get_item(iid)
-    try:
-        preview = await fetch_preview(item['url'])
-    except Exception:
-        log.info('preview failed for %s', item['url'], exc_info=True)
-        preview = None
-    if preview is not None:
-        title = preview.title or item['title']
-        repo.update_item(
-            iid,
-            title=title,
-            description=trunc(preview.description, 1000),
-            content=preview.content,
-            image_url=preview.image_url,
-            domain=preview.domain or item['domain'],
+async def save_text(message: Message, repo: Repo, rules, uid: int) -> None:
+    text = message.text or ''
+    item, created = create_text_item(repo, rules, uid, text)
+    if not created:
+        await message.reply(
+            f"↩️ Уже есть: <b>{esc(trunc(item['title'], 80))}</b> · #{item['id']}, "
+            f"добавил {esc(repo.user_name(item['added_by']))}, {ago(item['created_at'])}"
         )
+        return
+    if item['kind'] == 'link':
+        reply = await message.reply(f"✅ Сохранил #{item['id']}")
+        spawn(_enrich_and_report(repo, rules, item['id'], reply))
+    else:
+        await message.reply(f"📝 Заметка #{item['id']}")
+
+
+async def _enrich_and_report(repo: Repo, rules, iid: int, reply: Message) -> None:
+    title = await fetch_link(repo, rules, iid)
+    if title:
         try:
             await reply.edit_text(f'✅ {esc(trunc(title, 150))}\n#{iid}')
         except Exception:
             pass
-    apply_auto(repo, rules, iid)
-
-
-async def save_text(message: Message, repo: Repo, rules, uid: int) -> None:
-    text = message.text or ''
-    urls = extract_urls(text)
-    for entity in message.entities or []:
-        if entity.type == 'text_link' and entity.url:
-            urls.append(entity.url)
-
-    if urls:
-        url = normalize_url(urls[0])
-        existing = repo.get_item_by_hash(url_hash(url))
-        if existing:
-            await message.reply(
-                f"↩️ Уже есть: <b>{esc(trunc(existing['title'], 80))}</b> · #{existing['id']}, "
-                f"добавил {esc(repo.user_name(existing['added_by']))}, {ago(existing['created_at'])}"
-            )
-            return
-        iid = repo.add_item(
-            kind='link',
-            url=url,
-            url_hash=url_hash(url),
-            domain=domain_of(url),
-            title=url,
-            note=text,
-            added_by=uid,
-        )
-        reply = await message.reply(f'✅ Сохранил #{iid}')
-        spawn(enrich_link(repo, rules, iid, reply))
-    else:
-        first = text.strip().splitlines()[0]
-        iid = repo.add_item(kind='note', title=trunc(first, 120), note=text, added_by=uid)
-        apply_auto(repo, rules, iid)
-        await message.reply(f'📝 Заметка #{iid}')
 
 
 @router.message(F.text)
@@ -171,7 +132,7 @@ def media_info(m: Message) -> tuple[str, str, str | None, str]:
     return 'audio', m.audio.file_id, m.audio.file_name, (m.audio.title or 'Аудио')
 
 
-async def flush_album(group_id: str, repo: Repo, rules, uid: int) -> None:
+async def flush_album(group_id: str, bot: Bot, repo: Repo, rules, uid: int) -> None:
     await asyncio.sleep(ALBUM_WAIT)
     parts = sorted(albums.pop(group_id, []), key=lambda m: m.message_id)
     album_timers.pop(group_id, None)
@@ -184,21 +145,22 @@ async def flush_album(group_id: str, repo: Repo, rules, uid: int) -> None:
     repo.add_files(iid, files)
     apply_auto(repo, rules, iid)
     await parts[0].reply(f'✅ Сохранил альбом #{iid} ({len(files)} шт.)')
+    spawn(ocr_item(bot, repo, iid))
 
 
-def queue_album(message: Message, repo: Repo, rules, uid: int) -> None:
+def queue_album(message: Message, bot: Bot, repo: Repo, rules, uid: int) -> None:
     group_id = message.media_group_id
     albums.setdefault(group_id, []).append(message)
     previous = album_timers.get(group_id)
     if previous:
         previous.cancel()
-    album_timers[group_id] = asyncio.create_task(flush_album(group_id, repo, rules, uid))
+    album_timers[group_id] = asyncio.create_task(flush_album(group_id, bot, repo, rules, uid))
 
 
 @router.message(MEDIA)
-async def on_media(message: Message, repo: Repo, rules, user: dict) -> None:
+async def on_media(message: Message, bot: Bot, repo: Repo, rules, user: dict) -> None:
     if message.media_group_id:
-        queue_album(message, repo, rules, user['tg_id'])
+        queue_album(message, bot, repo, rules, user['tg_id'])
         return
     kind, file_id, name, label = media_info(message)
     caption = message.caption or ''
@@ -213,3 +175,5 @@ async def on_media(message: Message, repo: Repo, rules, user: dict) -> None:
     )
     apply_auto(repo, rules, iid)
     await message.reply(f'✅ Сохранил #{iid}')
+    if kind == 'photo':
+        spawn(ocr_item(bot, repo, iid))

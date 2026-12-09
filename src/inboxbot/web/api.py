@@ -1,15 +1,19 @@
 import io
 import mimetypes
+from collections import Counter
+from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import quote
+from zoneinfo import ZoneInfo
 
 from aiogram.exceptions import TelegramBadRequest
 from aiohttp import web
 
 from ..classify import apply_auto
+from ..items import create_text_item, fetch_link, spawn
 from ..repo import Repo, now
 from ..ui import trunc
-from .keys import BOT, REPO, RULES, USER
+from .keys import BOT, REPO, RULES, TZ, USER
 
 MODES = {'inbox', 'all', 'star', 'archive', 'cat', 'search'}
 MAX_PAGE = 50
@@ -24,6 +28,15 @@ FILE_TYPES = {
     'audio': 'audio/mpeg',
 }
 PATCH_FIELDS = {'starred', 'archived', 'read', 'category', 'note', 'remind_in_days'}
+BULK_MAX = 100
+BULK_ACTIONS = {
+    'star': {'starred': True},
+    'unstar': {'starred': False},
+    'read': {'read': True},
+    'unread': {'read': False},
+    'archive': {'archived': True},
+    'unarchive': {'archived': False},
+}
 
 
 class BadInput(ValueError):
@@ -51,6 +64,7 @@ def brief(repo: Repo, item: dict[str, Any], uid: int) -> dict[str, Any]:
         'category_source': item['category_src'],
         'has_file': bool(item['file_id']) or item['kind'] == 'album',
         'preview_kind': _preview_kind(repo, item),
+        'files_count': len(repo.list_files(item['id'])) if item['kind'] == 'album' else 0,
         'has_text': bool(item['content']),
         'remind_at': item['remind_at'],
     }
@@ -262,8 +276,86 @@ async def meta(request: web.Request) -> web.Response:
     )
 
 
+async def create_item(request: web.Request) -> web.Response:
+    repo: Repo = request.app[REPO]
+    rules = request.app[RULES]
+    user = request[USER]
+    try:
+        body = await request.json()
+    except ValueError:
+        return err(400, 'нужен JSON')
+    text = body.get('text') if isinstance(body, dict) else None
+    if not isinstance(text, str) or not text.strip():
+        return err(400, 'текст пустой')
+    item, created = create_text_item(repo, rules, user['tg_id'], text.strip()[:MAX_NOTE])
+    data = full(repo, item, user['tg_id'], user['role'] == 'owner')
+    if not created:
+        return web.json_response({'duplicate': True, 'item': data}, status=409)
+    if item['kind'] == 'link':
+        spawn(fetch_link(repo, rules, item['id']))
+    return web.json_response(data, status=201)
+
+
+async def bulk_items(request: web.Request) -> web.Response:
+    user = request[USER]
+    try:
+        body = await request.json()
+    except ValueError:
+        return err(400, 'нужен JSON')
+    if not isinstance(body, dict):
+        return err(400, 'нужен JSON-объект')
+    ids = body.get('ids')
+    if (
+        not isinstance(ids, list)
+        or not 1 <= len(ids) <= BULK_MAX
+        or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids)
+    ):
+        return err(400, f'ids: от 1 до {BULK_MAX} номеров записей')
+    action = body.get('action')
+    if action == 'category':
+        patch = {'category': body.get('category')}
+    elif action in BULK_ACTIONS:
+        patch = BULK_ACTIONS[action]
+    else:
+        return err(400, 'неизвестное действие')
+    repo: Repo = request.app[REPO]
+    updated = 0
+    try:
+        for iid in ids:
+            if repo.get_item(iid) is None:
+                continue
+            _apply_patch(request, iid, patch)
+            updated += 1
+    except BadInput as exc:
+        return err(400, str(exc))
+    return web.json_response({'updated': updated, 'by': user['tg_id']})
+
+
+async def stats(request: web.Request) -> web.Response:
+    repo: Repo = request.app[REPO]
+    rules = request.app[RULES]
+    user = request[USER]
+    tz = ZoneInfo(request.app[TZ])
+    data = repo.stats(user['tg_id'])
+    data['oldest'] = brief(repo, data['oldest'], user['tg_id']) if data['oldest'] else None
+
+    per_day = Counter(datetime.fromtimestamp(ts, tz).date().isoformat() for ts in repo.created_since(now() - 30 * 86400))
+    today = datetime.now(tz).date()
+    data['daily'] = [
+        {'day': d.isoformat(), 'n': per_day.get(d.isoformat(), 0)}
+        for d in (today - timedelta(days=back) for back in range(29, -1, -1))
+    ]
+    counts = {c['name']: c['n'] for c in repo.category_counts()}
+    data['categories'] = [{'name': n, 'n': counts.get(n, 0)} for n in rules.names]
+    data['reads_week'] = repo.reads_since(now() - 7 * 86400)
+    return web.json_response(data)
+
+
 def register(app: web.Application) -> None:
     app.router.add_get('/api/meta', meta)
+    app.router.add_get('/api/stats', stats)
+    app.router.add_post('/api/items', create_item)
+    app.router.add_post('/api/items/bulk', bulk_items)
     app.router.add_get('/api/items', list_items)
     app.router.add_get(r'/api/items/{id:\d+}', get_item)
     app.router.add_patch(r'/api/items/{id:\d+}', patch_item)

@@ -15,8 +15,8 @@ const KIND_ICON = {
   link: '🔗', note: '📝', photo: '🖼', album: '🖼', document: '📎', video: '🎬',
   voice: '🎙', audio: '🎵', video_note: '⭕', animation: '🎞',
 };
-const PAGE = 20;
 const SOURCE_LABEL = { rule: ' (авто)', model: ' (авто)', hashtag: ' (хэштег)' };
+const PAGE = 20;
 
 function ago(ts) {
   const d = Date.now() / 1000 - ts;
@@ -43,6 +43,14 @@ function useMeta() {
   return { meta, error, reload };
 }
 
+function useBackButton(onBack) {
+  useEffect(() => {
+    tg?.BackButton?.show();
+    tg?.BackButton?.onClick(onBack);
+    return () => { tg?.BackButton?.offClick(onBack); tg?.BackButton?.hide(); };
+  }, [onBack]);
+}
+
 function Thumb({ id, n = 0 }) {
   const [src, setSrc] = useState('');
   useEffect(() => {
@@ -53,25 +61,25 @@ function Thumb({ id, n = 0 }) {
   return src ? html`<img class="thumb" src=${src} alt="" />` : html`<div class="thumb"></div>`;
 }
 
-function Card({ item }) {
+function Card({ item, selecting, checked, onToggle }) {
   const badges = [
     item.starred && '★',
     item.read && '👁',
     item.archived && '🗄',
     item.category && `📂 ${item.category}${SOURCE_LABEL[item.category_source] || ''}`,
   ].filter(Boolean);
-  return html`
-    <a class="card ${item.read ? 'read' : ''}" href="#/item/${item.id}">
-      ${item.preview_kind === 'photo' ? html`<${Thumb} id=${item.id} />` : null}
-      <div class="card-body">
-        <div class="title">${KIND_ICON[item.kind] || '•'} ${item.title || '(без названия)'}</div>
-        <div class="meta">${item.domain || item.kind} · ${item.added_by} · ${ago(item.created_at)} назад</div>
-        ${item.snippet ? html`<div class="snip">${item.snippet}</div>` : null}
-        <div class="chips">
-          ${badges.map(b => html`<span class="badge">${b}</span>`)}
-        </div>
-      </div>
-    </a>`;
+  const body = html`
+    ${item.preview_kind === 'photo' ? html`<${Thumb} id=${item.id} />` : null}
+    <div class="card-body">
+      <div class="title">${selecting ? (checked ? '☑ ' : '☐ ') : ''}${KIND_ICON[item.kind] || '•'} ${item.title || '(без названия)'}</div>
+      <div class="meta">${item.domain || item.kind} · ${item.added_by} · ${ago(item.created_at)} назад${item.kind === 'album' ? ` · ${item.files_count || ''}` : ''}</div>
+      ${item.snippet ? html`<div class="snip">${item.snippet}</div>` : null}
+      <div class="chips">${badges.map(b => html`<span class="badge">${b}</span>`)}</div>
+    </div>`;
+  if (selecting) {
+    return html`<div class="card ${item.read ? 'read' : ''} ${checked ? 'checked' : ''}" onClick=${onToggle}>${body}</div>`;
+  }
+  return html`<a class="card ${item.read ? 'read' : ''}" href="#/item/${item.id}">${body}</a>`;
 }
 
 function Feed({ meta, reload }) {
@@ -80,6 +88,8 @@ function Feed({ meta, reload }) {
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState(new Set());
 
   const load = useCallback(async (v, offset) => {
     setBusy(true);
@@ -94,18 +104,46 @@ function Feed({ meta, reload }) {
     }
   }, []);
 
-  useEffect(() => { load(view, 0); }, [view.mode, view.arg]);
+  useEffect(() => { load(view, 0); setSelected(new Set()); }, [view.mode, view.arg]);
+
+  const refreshAll = () => { reload(); load(view, 0); };
 
   const search = e => {
     e.preventDefault();
     if (query.trim()) setView({ mode: 'search', arg: query.trim() });
   };
 
+  const toggle = id => {
+    setSelected(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  };
+
+  const bulk = async (action, category) => {
+    if (selected.size === 0) return;
+    try {
+      const r = await api('/api/items/bulk', { method: 'POST', body: { ids: [...selected], action, category } });
+      notify(`Готово: ${r.updated}`);
+      setSelected(new Set());
+      setSelecting(false);
+      refreshAll();
+    } catch (e) {
+      notify(e.message);
+    }
+  };
+
   return html`
     <header class="top">
-      <form class="search" onSubmit=${search}>
-        <input type="search" placeholder="Поиск" value=${query} onInput=${e => setQuery(e.target.value)} />
-      </form>
+      <div class="row">
+        <form class="search" onSubmit=${search}>
+          <input type="search" placeholder="Поиск" value=${query} onInput=${e => setQuery(e.target.value)} />
+        </form>
+        <button onClick=${() => { location.hash = '#/new'; }}>＋</button>
+        <button onClick=${() => { location.hash = '#/stats'; }}>📊</button>
+        <button class=${selecting ? 'on' : ''} onClick=${() => { setSelecting(!selecting); setSelected(new Set()); }}>☑</button>
+      </div>
       <nav class="tabs">
         ${MODES.map(([mode, label]) => html`
           <button class=${view.mode === mode ? 'on' : ''} onClick=${() => setView({ mode, arg: '' })}>${label}</button>`)}
@@ -116,18 +154,96 @@ function Feed({ meta, reload }) {
             onClick=${() => setView({ mode: 'cat', arg: c.name })}>📂 ${c.name} ${c.n}</button>`)}
       </nav>
     </header>
-    <main>
+    <main class=${selecting && selected.size ? 'has-bulk' : ''}>
       ${items.length === 0 && !busy ? html`<div class="notice">Пусто</div>` : null}
-      ${items.map(item => html`<${Card} item=${item} />`)}
+      ${items.map(item => html`<${Card} item=${item} selecting=${selecting}
+        checked=${selected.has(item.id)} onToggle=${() => toggle(item.id)} />`)}
       ${items.length < total ? html`
         <button class="more" disabled=${busy} onClick=${() => load(view, items.length)}>
           ${busy ? 'Загрузка…' : `Ещё (${total - items.length})`}
         </button>` : null}
+    </main>
+    ${selecting ? html`
+      <footer class="bulk">
+        <span>Выбрано: ${selected.size}</span>
+        <button onClick=${() => bulk('star')}>★</button>
+        <button onClick=${() => bulk('read')}>✓</button>
+        <button onClick=${() => bulk('archive')}>🗄</button>
+        <select onChange=${e => { if (e.target.value) bulk('category', e.target.value); e.target.value = ''; }}>
+          <option value="">📂…</option>
+          ${meta.categories.map(c => html`<option value=${c.name}>${c.name}</option>`)}
+        </select>
+        <button onClick=${() => bulk('category', null)}>✕📂</button>
+      </footer>` : null}`;
+}
+
+function NewItem() {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  useBackButton(useCallback(() => { location.hash = '#/'; }, []));
+
+  const save = async () => {
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    try {
+      const item = await api('/api/items', { method: 'POST', body: { text } });
+      location.hash = `#/item/${item.id}`;
+    } catch (e) {
+      notify(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return html`
+    <main>
+      <h1>Новая запись</h1>
+      <textarea rows="8" placeholder="Ссылка или текст" value=${text} onInput=${e => setText(e.target.value)}></textarea>
+      <div class="actions">
+        <button class="btn" disabled=${busy || !text.trim()} onClick=${save}>Сохранить</button>
+      </div>
     </main>`;
 }
 
-function Reader({ text }) {
-  return html`<div class="reader">${text.split('\n').filter(Boolean).map(p => html`<p>${p}</p>`)}</div>`;
+function Bars({ data }) {
+  const max = Math.max(1, ...data.map(d => d.n));
+  return html`<div class="bars">
+    ${data.map(d => html`<div class="bar" title=${`${d.day}: ${d.n}`}>
+      <div class="fill" style=${`height:${Math.round((d.n / max) * 100)}%`}></div>
+    </div>`)}
+  </div>`;
+}
+
+function Stats() {
+  const [s, setS] = useState(null);
+  const [error, setError] = useState('');
+  useBackButton(useCallback(() => { location.hash = '#/'; }, []));
+  useEffect(() => { api('/api/stats').then(setS).catch(e => setError(e.message)); }, []);
+  if (error) return html`<div class="notice">${error}</div>`;
+  if (!s) return html`<div class="notice">Загрузка…</div>`;
+  return html`
+    <main>
+      <h1>Статистика</h1>
+      <div class="grid">
+        <div class="stat"><b>${s.total}</b><span>всего</span></div>
+        <div class="stat"><b>${s.inbox}</b><span>входящих</span></div>
+        <div class="stat"><b>${s.archived}</b><span>в архиве</span></div>
+        <div class="stat"><b>${s.starred}</b><span>★ избранное</span></div>
+        <div class="stat"><b>${s.week}</b><span>за неделю</span></div>
+        <div class="stat"><b>${s.reads_week}</b><span>прочитано за неделю</span></div>
+        <div class="stat"><b>${s.unread_me}</b><span>непрочитано тобой</span></div>
+        <div class="stat"><b>${s.users}</b><span>участников</span></div>
+      </div>
+      <h2>Сохранения за 30 дней</h2>
+      <${Bars} data=${s.daily} />
+      <h2>Категории</h2>
+      ${s.categories.map(c => html`<div class="row-line"><span>${c.name}</span><b>${c.n}</b></div>`)}
+      <h2>Топ доменов</h2>
+      ${s.domains.length ? s.domains.map(d => html`<div class="row-line"><span>${d.domain}</span><b>${d.n}</b></div>`) : html`<div class="notice">Пока нет ссылок</div>`}
+      ${s.oldest ? html`<h2>Самое старое непрочитанное</h2>
+        <a class="card" href="#/item/${s.oldest.id}"><div class="card-body"><div class="title">${s.oldest.title}</div>
+        <div class="meta">${ago(s.oldest.created_at)} назад</div></div></a>` : null}
+    </main>`;
 }
 
 function MediaFile({ id, n, kind, name }) {
@@ -153,18 +269,16 @@ function FilePreview({ item }) {
   return html`<${MediaFile} id=${item.id} n=${0} kind=${item.kind} name=${item.file_name} />`;
 }
 
+function Reader({ text }) {
+  return html`<div class="reader">${text.split('\n').filter(Boolean).map(p => html`<p>${p}</p>`)}</div>`;
+}
+
 function ItemView({ id, meta, reload }) {
   const [item, setItem] = useState(null);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
-
-  useEffect(() => {
-    const back = () => { location.hash = '#/'; };
-    tg?.BackButton?.show();
-    tg?.BackButton?.onClick(back);
-    return () => { tg?.BackButton?.offClick(back); tg?.BackButton?.hide(); };
-  }, []);
+  useBackButton(useCallback(() => { location.hash = '#/'; }, []));
 
   useEffect(() => {
     api(`/api/items/${id}`).then(setItem).catch(e => setError(e.message));
@@ -256,9 +370,10 @@ function App() {
   if (!meta) return html`<div class="notice">Загрузка…</div>`;
 
   const match = hash.match(/^#\/item\/(\d+)/);
-  return match
-    ? html`<${ItemView} id=${Number(match[1])} meta=${meta} reload=${reload} />`
-    : html`<${Feed} meta=${meta} reload=${reload} />`;
+  if (match) return html`<${ItemView} id=${Number(match[1])} meta=${meta} reload=${reload} />`;
+  if (hash === '#/new') return html`<${NewItem} />`;
+  if (hash === '#/stats') return html`<${Stats} />`;
+  return html`<${Feed} meta=${meta} reload=${reload} />`;
 }
 
 render(html`<${App} />`, document.getElementById('app'));

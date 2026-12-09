@@ -8,7 +8,7 @@ from ..classify import Rules, load_rules
 from ..repo import Repo
 from .api import err, register
 from .auth import InitDataError, validate_init_data
-from .keys import BOT, REPO, RULES, USER
+from .keys import BOT, REPO, RULES, TZ, USER
 from .ratelimit import RateLimiter
 
 log = logging.getLogger(__name__)
@@ -25,6 +25,7 @@ def create_app(
     bot: Bot | None = None,
     rules: Rules | None = None,
     rate_limit: int = REQUESTS_PER_MINUTE,
+    tz: str = 'UTC',
 ) -> web.Application:
     limiter = RateLimiter(rate_limit, 60)
 
@@ -67,6 +68,7 @@ def create_app(
     app[REPO] = repo
     app[BOT] = bot
     app[RULES] = rules or load_rules()
+    app[TZ] = tz
     app.router.add_get('/api/health', health)
     app.router.add_get('/api/me', me)
     register(app)
@@ -76,9 +78,15 @@ def create_app(
 
 
 async def start_api(
-    repo: Repo, bot_token: str, host: str, port: int, bot: Bot | None = None, rules: Rules | None = None
+    repo: Repo,
+    bot_token: str,
+    host: str,
+    port: int,
+    bot: Bot | None = None,
+    rules: Rules | None = None,
+    tz: str = 'UTC',
 ) -> web.AppRunner:
-    runner = web.AppRunner(create_app(repo, bot_token, bot=bot, rules=rules))
+    runner = web.AppRunner(create_app(repo, bot_token, bot=bot, rules=rules, tz=tz))
     await runner.setup()
     await web.TCPSite(runner, host, port).start()
     log.info('API listening on %s:%s', host, port)

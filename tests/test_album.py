@@ -34,7 +34,7 @@ def test_album_is_saved_as_one_item_with_caption_from_any_part(repo, monkeypatch
     first = FakeMessage(10, 'f1', caption='Ремонт #дом')
     capture.albums['group-1'] = [later, first]
 
-    asyncio.run(capture.flush_album('group-1', repo, load_rules(), 1))
+    asyncio.run(capture.flush_album('group-1', None, repo, load_rules(), 1))
 
     items = repo.list_ids('all', '', 1)
     assert len(items) == 1
@@ -50,7 +50,7 @@ def test_album_is_saved_as_one_item_with_caption_from_any_part(repo, monkeypatch
 def test_album_without_caption_gets_default_title(repo, monkeypatch):
     monkeypatch.setattr(capture, 'ALBUM_WAIT', 0)
     capture.albums['group-2'] = [FakeMessage(20, 'a'), FakeMessage(21, 'b')]
-    asyncio.run(capture.flush_album('group-2', repo, load_rules(), 1))
+    asyncio.run(capture.flush_album('group-2', None, repo, load_rules(), 1))
     item = repo.get_item(repo.list_ids('all', '', 1)[0])
     assert item['title'] == 'Альбом из 2'
 

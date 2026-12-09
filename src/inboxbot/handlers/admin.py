@@ -1,8 +1,5 @@
-import io
-import json
 import secrets
-import zipfile
-from datetime import date, datetime
+from datetime import date
 
 from aiogram import Bot, Router
 from aiogram.filters import Command, CommandObject, CommandStart
@@ -15,6 +12,7 @@ from aiogram.types import (
 )
 
 from ..config import Settings
+from ..export import export_parts
 from ..repo import Repo, now
 from ..ui import esc
 
@@ -162,36 +160,18 @@ async def cmd_stats(message: Message, repo: Repo, user: dict) -> None:
     await message.answer('\n'.join(lines))
 
 
-def render_markdown(item: dict, added_by: str) -> str:
-    def q(value) -> str:
-        return json.dumps(value if value is not None else '', ensure_ascii=False)
-
-    front = [
-        '---',
-        f"id: {item['id']}",
-        f"kind: {item['kind']}",
-        f'title: {q(item["title"])}',
-        f'url: {q(item["url"])}',
-        f'added_by: {q(added_by)}',
-        f"created: {datetime.fromtimestamp(item['created_at']).isoformat(timespec='minutes')}",
-        f"status: {item['status']}",
-        f'category: {q(item["category"])}',
-        f"starred: {str(bool(item['starred'])).lower()}",
-        '---',
-        '',
-    ]
-    parts = [p.strip() for p in (item['description'], item['note'], item['content']) if p and p.strip()]
-    return '\n'.join(front) + '\n\n'.join(parts) + '\n'
-
-
 @router.message(Command('export'))
-async def cmd_export(message: Message, repo: Repo) -> None:
-    items = repo.all_items()
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
-        for item in items:
-            zf.writestr(f"{item['id']:05d}.md", render_markdown(item, repo.user_name(item['added_by'])))
-    await message.answer_document(
-        BufferedInputFile(buf.getvalue(), filename=f'inbox-{date.today().isoformat()}.zip'),
-        caption=f'📦 Экспорт: {len(items)} шт.',
+async def cmd_export(message: Message, bot: Bot, repo: Repo) -> None:
+    status = await message.answer('📦 Собираю экспорт, это может занять несколько минут…')
+    stats: dict[str, int] = {}
+    parts = 0
+    async for data in export_parts(repo, bot, stats):
+        parts += 1
+        await message.answer_document(
+            BufferedInputFile(data, filename=f'inbox-{date.today().isoformat()}-{parts}.zip'),
+            caption=f'📦 Часть {parts}',
+        )
+    await status.edit_text(
+        f"📦 Готово: записей {stats['items']}, файлов {stats['files']}, частей {parts}."
+        + (f" Не скачано файлов: {stats['missing']} (лимит Bot API 20 МБ или файл удалён)." if stats['missing'] else '')
     )

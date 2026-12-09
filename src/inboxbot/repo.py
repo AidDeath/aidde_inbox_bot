@@ -205,6 +205,12 @@ class Repo:
             return []
         return [r[0] for r in self.c.execute(sql, args).fetchall()]
 
+    def created_since(self, ts: int) -> list[int]:
+        return [r[0] for r in self.c.execute('SELECT created_at FROM items WHERE created_at>=?', (ts,)).fetchall()]
+
+    def reads_since(self, ts: int) -> int:
+        return self._scalar('SELECT COUNT(*) FROM reads WHERE read_at>=?', (ts,))
+
     def stats(self, uid: int) -> dict[str, Any]:
         unread = self.list_ids('inbox', '', uid)
         return {

@@ -128,3 +128,53 @@ main { padding: 8px; }
   background: var(--button);
   color: var(--button-text);
 }
+
+.row { display: flex; gap: 6px; align-items: center; }
+.row form { flex: 1; }
+.row button { flex: none; }
+.card.checked { outline: 2px solid var(--button); }
+main.has-bulk { padding-bottom: 80px; }
+h2 { font-size: 16px; margin: 18px 0 8px; }
+
+.bulk {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 10px;
+  background: var(--secondary);
+  border-top: 1px solid var(--bg);
+}
+.bulk span { flex: 1; font-size: 13px; }
+.bulk select { width: auto; }
+
+.grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.stat {
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--secondary);
+  display: flex;
+  flex-direction: column;
+}
+.stat b { font-size: 20px; }
+.stat span { font-size: 12px; color: var(--hint); }
+
+.bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 120px;
+  padding: 6px 0;
+}
+.bar { flex: 1; height: 100%; display: flex; align-items: flex-end; }
+.fill { width: 100%; min-height: 1px; background: var(--button); border-radius: 3px 3px 0 0; }
+
+.row-line {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--secondary);
+}

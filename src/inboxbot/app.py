@@ -62,7 +62,7 @@ async def run() -> None:
         )
     job = asyncio.create_task(run_jobs(bot, repo, cfg))
     api = await start_api(
-        repo, cfg.bot_token.get_secret_value(), cfg.api_host, cfg.api_port, bot=bot, rules=rules
+        repo, cfg.bot_token.get_secret_value(), cfg.api_host, cfg.api_port, bot=bot, rules=rules, tz=cfg.timezone
     )
     logging.getLogger(__name__).info('started as @%s, owner=%s', me.username, cfg.owner_id or 'not set')
     try:

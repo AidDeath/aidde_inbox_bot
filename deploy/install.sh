@@ -32,6 +32,12 @@ if ! command -v git >/dev/null || ! command -v sqlite3 >/dev/null || ! command -
     fi
 fi
 
+# 1b. OCR для скриншотов (необязательно: без tesseract бот работает, просто не распознаёт текст)
+if ! command -v tesseract >/dev/null && sudo -n true 2>/dev/null; then
+    log 'Ставлю tesseract для OCR скриншотов (rus + eng)'
+    sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-rus tesseract-ocr-eng || warn 'tesseract не установлен, OCR отключён'
+fi
+
 # 2. uv (менеджер Python и зависимостей), в ~/.local/bin
 if ! command -v uv >/dev/null; then
     command -v curl >/dev/null || die 'curl не найден'
