@@ -4,7 +4,7 @@ import logging
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from aiogram.types import BotCommand
+from aiogram.types import BotCommand, MenuButtonWebApp, WebAppInfo
 
 from .access import AccessMiddleware
 from .classify import load_rules
@@ -30,6 +30,7 @@ COMMANDS = [
     BotCommand(command='stats', description='Статистика'),
     BotCommand(command='export', description='Экспорт в zip'),
     BotCommand(command='members', description='Участники'),
+    BotCommand(command='app', description='Открыть Mini App'),
     BotCommand(command='help', description='Справка'),
 ]
 
@@ -56,6 +57,10 @@ async def run() -> None:
     dp.include_routers(*routers)
 
     await bot.set_my_commands(COMMANDS)
+    if cfg.miniapp_url:
+        await bot.set_chat_menu_button(
+            menu_button=MenuButtonWebApp(text='Инбокс', web_app=WebAppInfo(url=cfg.miniapp_url))
+        )
     job = asyncio.create_task(run_jobs(bot, repo, cfg))
     api = await start_api(
         repo, cfg.bot_token.get_secret_value(), cfg.api_host, cfg.api_port, bot=bot, rules=rules

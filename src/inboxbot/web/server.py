@@ -1,4 +1,5 @@
 import logging
+from pathlib import Path
 
 from aiogram import Bot
 from aiohttp import web
@@ -12,6 +13,7 @@ from .ratelimit import RateLimiter
 
 log = logging.getLogger(__name__)
 
+WEBAPP_DIR = Path(__file__).resolve().parent.parent / 'webapp'
 MAX_BODY = 64 * 1024
 REQUESTS_PER_MINUTE = 120
 PUBLIC_PATHS = {'/api/health'}
@@ -58,6 +60,9 @@ def create_app(
             {'tg_id': user['tg_id'], 'name': user['name'], 'username': user['username'], 'role': user['role']}
         )
 
+    async def index(_: web.Request) -> web.FileResponse:
+        return web.FileResponse(WEBAPP_DIR / 'index.html')
+
     app = web.Application(middlewares=[auth], client_max_size=MAX_BODY)
     app[REPO] = repo
     app[BOT] = bot
@@ -65,6 +70,8 @@ def create_app(
     app.router.add_get('/api/health', health)
     app.router.add_get('/api/me', me)
     register(app)
+    app.router.add_get('/', index)
+    app.router.add_static('/', WEBAPP_DIR, show_index=False)
     return app
 
 

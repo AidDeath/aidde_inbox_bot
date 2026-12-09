@@ -142,6 +142,21 @@ def test_meta_contains_categories_and_stats(repo):
     run(scenario)
 
 
+def test_webapp_is_served_and_api_stays_protected(repo):
+    async def scenario():
+        async with TestClient(TestServer(create_app(repo, TOKEN))) as client:
+            resp = await client.get('/')
+            assert resp.status == 200 and 'text/html' in resp.headers['Content-Type']
+            assert 'id="app"' in await resp.text()
+
+            resp = await client.get('/app.js')
+            assert resp.status == 200
+            assert (await client.get('/vendor/preact.module.js')).status == 200
+            assert (await client.get('/api/items')).status == 401
+
+    run(scenario)
+
+
 def test_body_must_be_json_object(repo):
     a = repo.add_item(kind='note', title='x', note='x', added_by=1)
 

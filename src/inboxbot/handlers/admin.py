@@ -6,7 +6,13 @@ from datetime import date, datetime
 
 from aiogram import Bot, Router
 from aiogram.filters import Command, CommandObject, CommandStart
-from aiogram.types import BufferedInputFile, Message
+from aiogram.types import (
+    BufferedInputFile,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+    WebAppInfo,
+)
 
 from ..config import Settings
 from ..repo import Repo, now
@@ -82,6 +88,17 @@ async def cmd_start(
 async def cmd_help(message: Message, bot_username: str, user: dict) -> None:
     text = HELP + (OWNER_HELP if is_owner(user) else '')
     await message.answer(text.replace('{bot}', bot_username))
+
+
+@router.message(Command('app'))
+async def cmd_app(message: Message, cfg: Settings) -> None:
+    if not cfg.miniapp_url:
+        await message.answer('Mini App не настроен: задай MINIAPP_URL в .env')
+        return
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text='📱 Открыть инбокс', web_app=WebAppInfo(url=cfg.miniapp_url))]]
+    )
+    await message.answer('Инбокс в приложении:', reply_markup=kb)
 
 
 @router.message(Command('invite'))
