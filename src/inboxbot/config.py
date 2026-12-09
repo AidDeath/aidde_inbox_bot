@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     digest_hour: int = 9
     timezone: str = 'Europe/Moscow'
     log_level: str = 'INFO'
+    api_host: str = '127.0.0.1'
+    api_port: int = 8080
 
     @property
     def db_path(self) -> Path:

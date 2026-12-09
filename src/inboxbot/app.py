@@ -13,6 +13,7 @@ from .db import connect
 from .handlers import routers
 from .jobs import run_jobs
 from .repo import Repo
+from .web.server import start_api
 
 COMMANDS = [
     BotCommand(command='inbox', description='Непрочитанное'),
@@ -55,11 +56,13 @@ async def run() -> None:
 
     await bot.set_my_commands(COMMANDS)
     job = asyncio.create_task(run_jobs(bot, repo, cfg))
+    api = await start_api(repo, cfg.bot_token.get_secret_value(), cfg.api_host, cfg.api_port)
     logging.getLogger(__name__).info('started as @%s, owner=%s', me.username, cfg.owner_id or 'not set')
     try:
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     finally:
         job.cancel()
+        await api.cleanup()
         await bot.session.close()
 
 
