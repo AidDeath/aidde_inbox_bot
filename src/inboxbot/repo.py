@@ -245,3 +245,9 @@ class Repo:
 
     def set_card_msg(self, uid: int, chat_id: int, msg_id: int) -> None:
         self.c.execute('UPDATE views SET chat_id=?, card_msg_id=? WHERE user_id=?', (chat_id, msg_id, uid))
+
+    def set_aux(self, uid: int, msg_id: int | None) -> None:
+        self.c.execute('UPDATE views SET aux_msg_id=? WHERE user_id=?', (msg_id, uid))
+
+    def set_edit(self, uid: int, iid: int | None) -> None:
+        self.c.execute('UPDATE views SET edit_item=? WHERE user_id=?', (iid, uid))

@@ -8,6 +8,7 @@ from aiogram.types import Message, ReactionTypeEmoji
 from ..fetch import domain_of, extract_urls, fetch_preview, normalize_url, url_hash
 from ..repo import Repo
 from ..ui import ago, esc, refresh_stored, trunc
+from .browse import drop_aux
 
 log = logging.getLogger(__name__)
 router = Router(name='capture')
@@ -104,12 +105,31 @@ async def save_text(message: Message, repo: Repo, uid: int) -> None:
         await message.reply(f'📝 Заметка #{iid}')
 
 
+async def apply_edit(message: Message, bot: Bot, repo: Repo, uid: int, iid: int, text: str) -> None:
+    if repo.get_item(iid) is None:
+        await drop_aux(bot, repo, uid)
+        await message.answer('Запись уже удалена.')
+        return
+    repo.update_item(iid, title=trunc(text.strip().splitlines()[0], 120), note=text)
+    repo.add_tags(iid, hashtags(text))
+    await drop_aux(bot, repo, uid)
+    try:
+        await bot.set_message_reaction(message.chat.id, message.message_id, reaction=[ReactionTypeEmoji(emoji='👌')])
+    except Exception:
+        pass
+    await refresh_stored(bot, repo, uid)
+
+
 @router.message(F.text)
 async def on_text(message: Message, bot: Bot, repo: Repo, user: dict) -> None:
     text = message.text
     if text.startswith('/'):
         return
     uid = user['tg_id']
+    view = repo.get_view(uid)
+    if view and view['edit_item']:
+        await apply_edit(message, bot, repo, uid, view['edit_item'], text)
+        return
     if TAG_ONLY_RE.match(text) and not extract_urls(text):
         if await apply_tags_to_current(bot, repo, uid, text):
             try:

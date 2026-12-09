@@ -78,6 +78,34 @@ def test_paginate_keeps_pages_within_limit():
     assert all(len(esc(p)) <= PAGE_LIMIT for p in pages)
 
 
+def test_aux_and_edit_state(repo):
+    repo.set_view(1, 'inbox', '', 0, 100, 5)
+    repo.set_aux(1, 77)
+    repo.set_edit(1, 9)
+    view = repo.get_view(1)
+    assert view['aux_msg_id'] == 77 and view['edit_item'] == 9
+    repo.set_aux(1, None)
+    repo.set_edit(1, None)
+    view = repo.get_view(1)
+    assert view['aux_msg_id'] is None and view['edit_item'] is None
+
+
+def test_migration_adds_missing_view_columns(tmp_path):
+    import sqlite3
+
+    path = tmp_path / 'old.db'
+    old = sqlite3.connect(path)
+    old.execute(
+        'CREATE TABLE views (user_id INTEGER PRIMARY KEY, mode TEXT NOT NULL, arg TEXT NOT NULL DEFAULT "", '
+        'pos INTEGER NOT NULL DEFAULT 0, chat_id INTEGER, card_msg_id INTEGER)'
+    )
+    old.commit()
+    old.close()
+    conn = connect(path)
+    cols = {row[1] for row in conn.execute('PRAGMA table_info(views)')}
+    assert {'aux_msg_id', 'edit_item'} <= cols
+
+
 def test_parse_duration():
     assert parse_duration('3d') == 3 * 86400
     assert parse_duration('2ч') == 7200

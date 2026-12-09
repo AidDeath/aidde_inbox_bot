@@ -59,7 +59,9 @@ CREATE TABLE IF NOT EXISTS views (
     arg         TEXT NOT NULL DEFAULT '',
     pos         INTEGER NOT NULL DEFAULT 0,
     chat_id     INTEGER,
-    card_msg_id INTEGER
+    card_msg_id INTEGER,
+    aux_msg_id  INTEGER,
+    edit_item   INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS invites (
@@ -108,4 +110,13 @@ def connect(path: Path) -> sqlite3.Connection:
     conn.execute('PRAGMA foreign_keys=ON')
     conn.execute('PRAGMA busy_timeout=5000')
     conn.executescript(SCHEMA)
+    _ensure_columns(conn)
     return conn
+
+
+def _ensure_columns(conn: sqlite3.Connection) -> None:
+    # Миграция для баз, созданных до появления колонок.
+    have = {row[1] for row in conn.execute('PRAGMA table_info(views)')}
+    for name in ('aux_msg_id', 'edit_item'):
+        if name not in have:
+            conn.execute(f'ALTER TABLE views ADD COLUMN {name} INTEGER')

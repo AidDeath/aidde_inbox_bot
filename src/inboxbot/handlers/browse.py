@@ -19,9 +19,24 @@ REMIND_DEFAULT = 3 * 86400
 FILE_KINDS = {'photo', 'document', 'video', 'voice', 'audio', 'video_note', 'animation'}
 
 
+async def drop_aux(bot: Bot, repo: Repo, uid: int) -> None:
+    """Удаляет служебное сообщение пользователя (файл, текст статьи, приглашение к правке)."""
+    view = repo.get_view(uid)
+    if not view:
+        return
+    if view['aux_msg_id']:
+        try:
+            await bot.delete_message(view['chat_id'], view['aux_msg_id'])
+        except TelegramBadRequest:
+            pass
+    repo.set_aux(uid, None)
+    repo.set_edit(uid, None)
+
+
 async def open_view(
     message: Message, bot: Bot, repo: Repo, uid: int, mode: str, arg: str = '', pos: int = 0
 ) -> None:
+    await drop_aux(bot, repo, uid)
     old = repo.get_view(uid)
     if old and old['card_msg_id']:
         try:
@@ -100,19 +115,28 @@ async def cmd_later(message: Message, command: CommandObject, repo: Repo, user: 
 
 
 @router.message(Command('read'))
-async def cmd_read(message: Message, command: CommandObject, repo: Repo, user: dict) -> None:
+async def cmd_read(message: Message, command: CommandObject, bot: Bot, repo: Repo, user: dict) -> None:
     arg = (command.args or '').strip()
     iid = int(arg) if arg.isdigit() else current_item_id(repo, user['tg_id'])
     item = repo.get_item(iid) if iid else None
     if not item or not item['content']:
         await message.answer('Нет извлечённого текста. Открой карточку ссылки или укажи id: <code>/read 12</code>')
         return
+    await drop_aux(bot, repo, user['tg_id'])
     text, kb = read_page(item, 0)
-    await message.answer(text, reply_markup=kb)
+    sent = await message.answer(text, reply_markup=kb)
+    repo.set_aux(user['tg_id'], sent.message_id)
 
 
-async def send_file(bot: Bot, chat_id: int, item: dict) -> None:
-    await getattr(bot, f"send_{item['kind']}")(chat_id, item['file_id'])
+@router.message(Command('cancel'))
+async def cmd_cancel(message: Message, bot: Bot, repo: Repo, user: dict) -> None:
+    view = repo.get_view(user['tg_id'])
+    if view and view['edit_item']:
+        await drop_aux(bot, repo, user['tg_id'])
+
+
+async def send_file(bot: Bot, chat_id: int, item: dict):
+    return await getattr(bot, f"send_{item['kind']}")(chat_id, item['file_id'])
 
 
 @router.callback_query(F.data.startswith('c:'))
@@ -126,10 +150,22 @@ async def card_action(cb: CallbackQuery, bot: Bot, repo: Repo, user: dict) -> No
         return
     item = repo.get_item(iid) if iid else None
 
+    await drop_aux(bot, repo, uid)
+
     if act in ('n', 'p'):
         repo.set_pos(uid, max(0, view['pos'] + (1 if act == 'n' else -1)))
     elif act == 'f' and item and item['file_id'] and item['kind'] in FILE_KINDS:
-        await send_file(bot, cb.from_user.id, item)
+        sent = await send_file(bot, cb.from_user.id, item)
+        repo.set_aux(uid, sent.message_id)
+        await cb.answer()
+        return
+    elif act == 'e' and item:
+        prompt = await bot.send_message(
+            cb.from_user.id,
+            f'✏️ Пришли новый текст для #{iid}. Он станет заголовком и содержимым.\n/cancel — отмена',
+        )
+        repo.set_aux(uid, prompt.message_id)
+        repo.set_edit(uid, iid)
         await cb.answer()
         return
     elif act == 'd' and item:
@@ -170,7 +206,7 @@ async def open_item(cb: CallbackQuery, bot: Bot, repo: Repo, user: dict) -> None
 
 
 @router.callback_query(F.data.startswith(('rd:', 'rp:')))
-async def read_cb(cb: CallbackQuery, repo: Repo) -> None:
+async def read_cb(cb: CallbackQuery, bot: Bot, repo: Repo, user: dict) -> None:
     kind, raw_id, raw_page = cb.data.split(':')
     item = repo.get_item(int(raw_id))
     if not item or not item['content']:
@@ -178,7 +214,9 @@ async def read_cb(cb: CallbackQuery, repo: Repo) -> None:
         return
     text, kb = read_page(item, int(raw_page))
     if kind == 'rd':
-        await cb.message.answer(text, reply_markup=kb)
+        await drop_aux(bot, repo, user['tg_id'])
+        sent = await cb.message.answer(text, reply_markup=kb)
+        repo.set_aux(user['tg_id'], sent.message_id)
     else:
         await cb.message.edit_text(text, reply_markup=kb)
     await cb.answer()

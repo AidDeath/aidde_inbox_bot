@@ -146,6 +146,7 @@ def card_kb(item: dict, read: bool) -> InlineKeyboardMarkup:
     rows.append(
         [
             Btn(text='◀', callback_data='c:p:0'),
+            Btn(text='✏️', callback_data=f'c:e:{iid}'),
             Btn(text='🗑', callback_data=f'c:d:{iid}'),
             Btn(text='▶', callback_data='c:n:0'),
         ]
