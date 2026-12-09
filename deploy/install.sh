@@ -78,11 +78,14 @@ systemctl --user daemon-reload
 systemctl --user enable inboxbot >/dev/null
 systemctl --user restart inboxbot
 
-# 6. Автозапуск без входа в сессию
-if loginctl enable-linger "$USER" 2>/dev/null; then
+# 6. Автозапуск без входа в сессию (linger)
+linger_on() { [[ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" == yes ]]; }
+if linger_on; then
     log 'Linger включён: сервис переживёт перезагрузку без входа в систему'
+elif loginctl enable-linger "$USER" 2>/dev/null && linger_on; then
+    log 'Linger включён'
 else
-    warn "Не удалось включить linger. Выполни от root: loginctl enable-linger $USER"
+    warn "Linger не включён. Выполни от root или через sudo: sudo loginctl enable-linger $USER"
 fi
 
 sleep 5
