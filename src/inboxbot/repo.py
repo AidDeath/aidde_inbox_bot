@@ -111,6 +111,18 @@ class Repo:
     def delete_item(self, iid: int) -> None:
         self.c.execute('DELETE FROM items WHERE id=?', (iid,))
 
+    def set_category(self, iid: int, name: str | None, src: str | None) -> None:
+        self.c.execute('UPDATE items SET category=?, category_src=? WHERE id=?', (name, src, iid))
+
+    def labeled_items(self) -> list[dict[str, Any]]:
+        return self._rows("SELECT * FROM items WHERE category_src='manual' AND category IS NOT NULL")
+
+    def category_counts(self) -> list[dict[str, Any]]:
+        return self._rows(
+            'SELECT category AS name, COUNT(*) AS n FROM items WHERE category IS NOT NULL '
+            'GROUP BY category ORDER BY n DESC, category'
+        )
+
     def set_remind(self, iid: int, ts: int | None) -> None:
         self.c.execute('UPDATE items SET remind_at=? WHERE id=?', (ts, iid))
 
@@ -192,6 +204,9 @@ class Repo:
             sql, args = 'SELECT id FROM items WHERE starred=1 ORDER BY created_at DESC, id DESC', ()
         elif mode == 'archive':
             sql, args = "SELECT id FROM items WHERE status='archived' ORDER BY archived_at DESC, id DESC", ()
+        elif mode == 'cat':
+            sql = 'SELECT id FROM items WHERE category=? ORDER BY created_at DESC, id DESC'
+            args = (arg,)
         elif mode == 'tag':
             sql = (
                 'SELECT i.id FROM items i JOIN item_tags it ON it.item_id=i.id JOIN tags t ON t.id=it.tag_id '

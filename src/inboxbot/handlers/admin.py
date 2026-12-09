@@ -157,6 +157,7 @@ def render_markdown(item: dict, added_by: str) -> str:
         f'added_by: {q(added_by)}',
         f"created: {datetime.fromtimestamp(item['created_at']).isoformat(timespec='minutes')}",
         f"status: {item['status']}",
+        f'category: {q(item["category"])}',
         f"starred: {str(bool(item['starred'])).lower()}",
         f'tags: {json.dumps(item["tags"], ensure_ascii=False)}',
         '---',

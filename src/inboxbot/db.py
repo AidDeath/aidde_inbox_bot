@@ -114,9 +114,17 @@ def connect(path: Path) -> sqlite3.Connection:
     return conn
 
 
+MIGRATIONS = {
+    'views': [('aux_msg_id', 'INTEGER'), ('edit_item', 'INTEGER')],
+    'items': [('category', 'TEXT'), ('category_src', 'TEXT')],
+}
+
+
 def _ensure_columns(conn: sqlite3.Connection) -> None:
     # Миграция для баз, созданных до появления колонок.
-    have = {row[1] for row in conn.execute('PRAGMA table_info(views)')}
-    for name in ('aux_msg_id', 'edit_item'):
-        if name not in have:
-            conn.execute(f'ALTER TABLE views ADD COLUMN {name} INTEGER')
+    for table, columns in MIGRATIONS.items():
+        have = {row[1] for row in conn.execute(f'PRAGMA table_info({table})')}
+        for name, decl in columns:
+            if name not in have:
+                conn.execute(f'ALTER TABLE {table} ADD COLUMN {name} {decl}')
+    conn.execute('CREATE INDEX IF NOT EXISTS items_category ON items(category)')

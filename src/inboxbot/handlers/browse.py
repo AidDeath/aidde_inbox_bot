@@ -11,6 +11,7 @@ from ..ui import (
     edit_prompt,
     fmt_ts,
     parse_duration,
+    picker_kb,
     read_page,
     refresh_message,
 )
@@ -68,6 +69,28 @@ async def cmd_star(message: Message, bot: Bot, repo: Repo, user: dict) -> None:
 @router.message(Command('archive'))
 async def cmd_archive(message: Message, bot: Bot, repo: Repo, user: dict) -> None:
     await open_view(message, bot, repo, user['tg_id'], 'archive')
+
+
+@router.message(Command('cats'))
+async def cmd_cats(message: Message, repo: Repo) -> None:
+    counts = repo.category_counts()
+    if not counts:
+        await message.answer('Категорий пока нет. Они появятся при захвате или можно выбрать кнопкой 📂.')
+        return
+    lines = [f"📂 {c['name']} — {c['n']}" for c in counts]
+    await message.answer('📂 <b>Категории</b>\n' + '\n'.join(lines) + '\n\nОткрыть: /cat имя')
+
+
+@router.message(Command('cat'))
+async def cmd_cat(message: Message, command: CommandObject, bot: Bot, repo: Repo, user: dict) -> None:
+    name = (command.args or '').strip()
+    if not name:
+        await cmd_cats(message, repo)
+        return
+    if not repo.list_ids('cat', name, user['tg_id']):
+        await message.answer(f'В категории «{name}» пока пусто. Список: /cats')
+        return
+    await open_view(message, bot, repo, user['tg_id'], 'cat', name)
 
 
 @router.message(Command('tags'))
@@ -141,7 +164,7 @@ async def send_file(bot: Bot, chat_id: int, item: dict):
 
 
 @router.callback_query(F.data.startswith('c:'))
-async def card_action(cb: CallbackQuery, bot: Bot, repo: Repo, user: dict) -> None:
+async def card_action(cb: CallbackQuery, bot: Bot, repo: Repo, rules, user: dict) -> None:
     uid = user['tg_id']
     _, act, raw = cb.data.split(':')
     iid = int(raw)
@@ -165,6 +188,10 @@ async def card_action(cb: CallbackQuery, bot: Bot, repo: Repo, user: dict) -> No
         prompt = await bot.send_message(cb.from_user.id, text, reply_markup=kb)
         repo.set_aux(uid, prompt.message_id)
         repo.set_edit(uid, iid)
+        await cb.answer()
+        return
+    elif act == 'k' and item:
+        await cb.message.edit_reply_markup(reply_markup=picker_kb(iid, rules.names))
         await cb.answer()
         return
     elif act == 'd' and item:
@@ -219,6 +246,21 @@ async def read_cb(cb: CallbackQuery, bot: Bot, repo: Repo, user: dict) -> None:
     else:
         await cb.message.edit_text(text, reply_markup=kb)
     await cb.answer()
+
+
+@router.callback_query(F.data.startswith('g:'))
+async def set_category_cb(cb: CallbackQuery, repo: Repo, rules, user: dict) -> None:
+    _, raw_id, raw_idx = cb.data.split(':')
+    iid, idx = int(raw_id), int(raw_idx)
+    if repo.get_item(iid) is None or idx >= len(rules.names):
+        await cb.answer('Запись не найдена', show_alert=True)
+        return
+    if idx < 0:
+        repo.set_category(iid, None, None)
+    else:
+        repo.set_category(iid, rules.names[idx], 'manual')
+    await cb.answer()
+    await refresh_message(cb.message, repo, user['tg_id'])
 
 
 @router.callback_query(F.data == 'noop')

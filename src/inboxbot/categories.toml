@@ -1,0 +1,47 @@
+# Категории и правила автоматического разбора.
+#
+# domains  — совпадение домена (и поддоменов) даёт 3 очка.
+# keywords — каждое вхождение слова в заголовок, описание или текст даёт 1 очко.
+# Побеждает категория с максимумом очков. Если очков нет, работает [kinds].
+# При равенстве побеждает та, что выше в файле.
+# Если правила не сработали, включается обучаемый классификатор по ручным исправлениям.
+#
+# Имена в кавычках: в TOML bare-ключи не могут содержать кириллицу.
+
+[categories."Разработка"]
+domains = ["github.com", "gitlab.com", "stackoverflow.com", "pypi.org", "npmjs.com", "docs.python.org", "developer.mozilla.org"]
+keywords = ["python", "javascript", "sqlite", "docker", "linux", "api", "git", "библиотек", "deploy"]
+
+[categories."Статьи"]
+domains = ["habr.com", "medium.com", "vc.ru", "dev.to"]
+keywords = ["статья", "гайд", "обзор", "руководство"]
+
+[categories."Новости"]
+domains = ["lenta.ru", "rbc.ru", "bbc.com", "bbc.co.uk", "news.ycombinator.com", "meduza.io"]
+keywords = ["новости", "сегодня", "сообщил"]
+
+[categories."Видео"]
+domains = ["youtube.com", "youtu.be", "vimeo.com", "rutube.ru", "twitch.tv"]
+
+[categories."Покупки"]
+domains = ["ozon.ru", "wildberries.ru", "amazon.com", "aliexpress.ru", "market.yandex.ru"]
+keywords = ["купить", "цена", "заказ", "скидк", "доставк"]
+
+[categories."Финансы"]
+domains = ["sberbank.ru", "tbank.ru", "tinkoff.ru"]
+keywords = ["налог", "банк", "ипотек", "инвест", "вклад", "кредит"]
+
+[categories."Здоровье"]
+keywords = ["здоровь", "врач", "симптом", "тренировк", "питани", "лекарств"]
+
+[categories."Дом"]
+keywords = ["ремонт", "дача", "квартир", "мебел", "рецепт"]
+
+[kinds]
+photo = "Медиа"
+video = "Медиа"
+video_note = "Медиа"
+animation = "Медиа"
+voice = "Медиа"
+audio = "Медиа"
+document = "Файлы"

@@ -6,6 +6,7 @@ from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import Message, ReactionTypeEmoji
 
+from ..classify import apply_auto
 from ..fetch import domain_of, extract_urls, fetch_preview, normalize_url, url_hash
 from ..repo import Repo
 from ..ui import ago, esc, refresh_stored, trunc
@@ -48,29 +49,47 @@ async def apply_tags_to_current(bot: Bot, repo: Repo, uid: int, text: str) -> bo
     return True
 
 
-async def enrich_link(repo: Repo, iid: int, reply: Message) -> None:
+async def apply_edit(message: Message, bot: Bot, repo: Repo, rules, uid: int, iid: int, text: str) -> None:
+    if repo.get_item(iid) is None:
+        await drop_aux(bot, repo, uid)
+        await message.answer('Запись уже удалена.')
+        return
+    repo.update_item(iid, title=trunc(text.strip().splitlines()[0], 120), note=text)
+    repo.add_tags(iid, hashtags(text))
+    apply_auto(repo, rules, iid)
+    await drop_aux(bot, repo, uid)
+    try:
+        await message.delete()
+    except TelegramBadRequest:
+        pass
+    await refresh_stored(bot, repo, uid)
+
+
+async def enrich_link(repo: Repo, rules, iid: int, reply: Message) -> None:
     item = repo.get_item(iid)
     try:
         preview = await fetch_preview(item['url'])
     except Exception:
         log.info('preview failed for %s', item['url'], exc_info=True)
-        return
-    title = preview.title or item['title']
-    repo.update_item(
-        iid,
-        title=title,
-        description=trunc(preview.description, 1000),
-        content=preview.content,
-        image_url=preview.image_url,
-        domain=preview.domain or item['domain'],
-    )
-    try:
-        await reply.edit_text(f'✅ {esc(trunc(title, 150))}\n#{iid}')
-    except Exception:
-        pass
+        preview = None
+    if preview is not None:
+        title = preview.title or item['title']
+        repo.update_item(
+            iid,
+            title=title,
+            description=trunc(preview.description, 1000),
+            content=preview.content,
+            image_url=preview.image_url,
+            domain=preview.domain or item['domain'],
+        )
+        try:
+            await reply.edit_text(f'✅ {esc(trunc(title, 150))}\n#{iid}')
+        except Exception:
+            pass
+    apply_auto(repo, rules, iid)
 
 
-async def save_text(message: Message, repo: Repo, uid: int) -> None:
+async def save_text(message: Message, repo: Repo, rules, uid: int) -> None:
     text = message.text or ''
     tags = hashtags(text)
     urls = extract_urls(text)
@@ -98,38 +117,24 @@ async def save_text(message: Message, repo: Repo, uid: int) -> None:
         )
         repo.add_tags(iid, tags)
         reply = await message.reply(f'✅ Сохранил #{iid}')
-        spawn(enrich_link(repo, iid, reply))
+        spawn(enrich_link(repo, rules, iid, reply))
     else:
         first = text.strip().splitlines()[0]
         iid = repo.add_item(kind='note', title=trunc(first, 120), note=text, added_by=uid)
         repo.add_tags(iid, tags)
+        apply_auto(repo, rules, iid)
         await message.reply(f'📝 Заметка #{iid}')
 
 
-async def apply_edit(message: Message, bot: Bot, repo: Repo, uid: int, iid: int, text: str) -> None:
-    if repo.get_item(iid) is None:
-        await drop_aux(bot, repo, uid)
-        await message.answer('Запись уже удалена.')
-        return
-    repo.update_item(iid, title=trunc(text.strip().splitlines()[0], 120), note=text)
-    repo.add_tags(iid, hashtags(text))
-    await drop_aux(bot, repo, uid)
-    try:
-        await message.delete()
-    except TelegramBadRequest:
-        pass
-    await refresh_stored(bot, repo, uid)
-
-
 @router.message(F.text)
-async def on_text(message: Message, bot: Bot, repo: Repo, user: dict) -> None:
+async def on_text(message: Message, bot: Bot, repo: Repo, rules, user: dict) -> None:
     text = message.text
     if text.startswith('/'):
         return
     uid = user['tg_id']
     view = repo.get_view(uid)
     if view and view['edit_item']:
-        await apply_edit(message, bot, repo, uid, view['edit_item'], text)
+        await apply_edit(message, bot, repo, rules, uid, view['edit_item'], text)
         return
     if TAG_ONLY_RE.match(text) and not extract_urls(text):
         if await apply_tags_to_current(bot, repo, uid, text):
@@ -140,11 +145,11 @@ async def on_text(message: Message, bot: Bot, repo: Repo, user: dict) -> None:
             except Exception:
                 pass
             return
-    await save_text(message, repo, uid)
+    await save_text(message, repo, rules, uid)
 
 
 @router.message(MEDIA)
-async def on_media(message: Message, repo: Repo, user: dict) -> None:
+async def on_media(message: Message, repo: Repo, rules, user: dict) -> None:
     m = message
     if m.photo:
         kind, file_id, name, label = 'photo', m.photo[-1].file_id, None, 'Фото'
@@ -172,4 +177,5 @@ async def on_media(message: Message, repo: Repo, user: dict) -> None:
         added_by=user['tg_id'],
     )
     repo.add_tags(iid, hashtags(caption))
+    apply_auto(repo, rules, iid)
     await message.reply(f'✅ Сохранил #{iid}')

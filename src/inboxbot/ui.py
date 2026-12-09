@@ -66,6 +66,8 @@ def mode_label(mode: str, arg: str) -> str:
         return f'🏷 #{esc(arg)}'
     if mode == 'search':
         return f'🔎 «{esc(trunc(arg, 40))}»'
+    if mode == 'cat':
+        return f'📂 {esc(arg)}'
     return MODE_LABEL.get(mode, mode)
 
 
@@ -109,6 +111,9 @@ def card_text(item: dict, tags: list[str], read: bool, adder: str, head: str) ->
             lines += ['', '💬 ' + esc(trunc(note, 300))]
 
     footer = []
+    if item['category']:
+        auto = '' if item['category_src'] == 'manual' else ' (авто)'
+        footer.append(f"📂 {esc(item['category'])}{auto}")
     if tags:
         footer.append(' '.join('#' + esc(t) for t in tags))
     if item['starred']:
@@ -147,11 +152,25 @@ def card_kb(item: dict, read: bool) -> InlineKeyboardMarkup:
     rows.append(
         [
             Btn(text='◀', callback_data='c:p:0'),
+            Btn(text='📂', callback_data=f'c:k:{iid}'),
             Btn(text='✏️', callback_data=f'c:e:{iid}'),
             Btn(text='🗑', callback_data=f'c:d:{iid}'),
             Btn(text='▶', callback_data='c:n:0'),
         ]
     )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def picker_kb(iid: int, names: list[str]) -> InlineKeyboardMarkup:
+    rows = []
+    for start in range(0, len(names), 2):
+        rows.append(
+            [
+                Btn(text=name, callback_data=f'g:{iid}:{idx}')
+                for idx, name in enumerate(names[start : start + 2], start=start)
+            ]
+        )
+    rows.append([Btn(text='Сбросить', callback_data=f'g:{iid}:-1'), Btn(text='« Назад', callback_data=f'c:x:{iid}')])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
