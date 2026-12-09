@@ -49,16 +49,28 @@ def brief(repo: Repo, item: dict[str, Any], uid: int) -> dict[str, Any]:
         'read': repo.is_read(item['id'], uid),
         'category': item['category'],
         'category_source': item['category_src'],
-        'has_file': bool(item['file_id']),
+        'has_file': bool(item['file_id']) or item['kind'] == 'album',
+        'preview_kind': _preview_kind(repo, item),
         'has_text': bool(item['content']),
         'remind_at': item['remind_at'],
     }
+
+
+def _preview_kind(repo: Repo, item: dict[str, Any]) -> str:
+    if item['kind'] == 'album':
+        files = repo.list_files(item['id'])
+        return files[0]['kind'] if files else 'album'
+    return item['kind']
 
 
 def full(repo: Repo, item: dict[str, Any], uid: int, is_owner: bool) -> dict[str, Any]:
     data = brief(repo, item, uid)
     data.update(
         {
+            'files': [
+                {'index': i, 'kind': f['kind'], 'file_name': f['file_name']}
+                for i, f in enumerate(repo.list_files(item['id']))
+            ],
             'description': item['description'],
             'note': item['note'],
             'content': item['content'],
@@ -185,15 +197,32 @@ async def delete_item(request: web.Request) -> web.Response:
     return web.Response(status=204)
 
 
+def _file_of(repo: Repo, item: dict[str, Any], index: int) -> dict[str, Any] | None:
+    if item['kind'] == 'album':
+        files = repo.list_files(item['id'])
+        return files[index] if 0 <= index < len(files) else None
+    if index == 0 and item['file_id']:
+        return {'kind': item['kind'], 'file_id': item['file_id'], 'file_name': item['file_name']}
+    return None
+
+
 async def item_file(request: web.Request) -> web.Response:
+    repo: Repo = request.app[REPO]
     item = _item_or_404(request)
-    if item is None or not item['file_id']:
+    if item is None:
+        return err(404, 'файла нет')
+    try:
+        index = int(request.query.get('n', '0'))
+    except ValueError:
+        return err(400, 'n должно быть числом')
+    file = _file_of(repo, item, index)
+    if file is None:
         return err(404, 'файла нет')
     bot = request.app[BOT]
     if bot is None:
         return err(503, 'загрузка файлов недоступна')
     try:
-        tg_file = await bot.get_file(item['file_id'])
+        tg_file = await bot.get_file(file['file_id'])
     except TelegramBadRequest:
         return err(404, 'файл недоступен в Telegram')
     if tg_file.file_size and tg_file.file_size > MAX_FILE:
@@ -201,8 +230,8 @@ async def item_file(request: web.Request) -> web.Response:
     buf = io.BytesIO()
     await bot.download_file(tg_file.file_path, destination=buf)
 
-    name = item['file_name'] or f"{item['kind']}-{item['id']}"
-    ctype = mimetypes.guess_type(name)[0] or FILE_TYPES.get(item['kind'], 'application/octet-stream')
+    name = file['file_name'] or f"{file['kind']}-{item['id']}-{index}"
+    ctype = mimetypes.guess_type(name)[0] or FILE_TYPES.get(file['kind'], 'application/octet-stream')
     return web.Response(
         body=buf.getvalue(),
         content_type=ctype,

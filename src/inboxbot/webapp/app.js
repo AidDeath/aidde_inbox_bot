@@ -12,7 +12,7 @@ const MODES = [
   ['archive', 'Архив'],
 ];
 const KIND_ICON = {
-  link: '🔗', note: '📝', photo: '🖼', document: '📎', video: '🎬',
+  link: '🔗', note: '📝', photo: '🖼', album: '🖼', document: '📎', video: '🎬',
   voice: '🎙', audio: '🎵', video_note: '⭕', animation: '🎞',
 };
 const PAGE = 20;
@@ -43,13 +43,13 @@ function useMeta() {
   return { meta, error, reload };
 }
 
-function Thumb({ id }) {
+function Thumb({ id, n = 0 }) {
   const [src, setSrc] = useState('');
   useEffect(() => {
     let url = '';
-    fileUrl(id).then(u => { url = u; setSrc(u); }).catch(() => {});
+    fileUrl(id, n).then(u => { url = u; setSrc(u); }).catch(() => {});
     return () => { if (url) URL.revokeObjectURL(url); };
-  }, [id]);
+  }, [id, n]);
   return src ? html`<img class="thumb" src=${src} alt="" />` : html`<div class="thumb"></div>`;
 }
 
@@ -62,7 +62,7 @@ function Card({ item }) {
   ].filter(Boolean);
   return html`
     <a class="card ${item.read ? 'read' : ''}" href="#/item/${item.id}">
-      ${item.kind === 'photo' ? html`<${Thumb} id=${item.id} />` : null}
+      ${item.preview_kind === 'photo' ? html`<${Thumb} id=${item.id} />` : null}
       <div class="card-body">
         <div class="title">${KIND_ICON[item.kind] || '•'} ${item.title || '(без названия)'}</div>
         <div class="meta">${item.domain || item.kind} · ${item.added_by} · ${ago(item.created_at)} назад</div>
@@ -130,20 +130,27 @@ function Reader({ text }) {
   return html`<div class="reader">${text.split('\n').filter(Boolean).map(p => html`<p>${p}</p>`)}</div>`;
 }
 
-function FilePreview({ item }) {
+function MediaFile({ id, n, kind, name }) {
   const [src, setSrc] = useState('');
   useEffect(() => {
     let url = '';
-    fileUrl(item.id).then(u => { url = u; setSrc(u); }).catch(() => {});
+    fileUrl(id, n).then(u => { url = u; setSrc(u); }).catch(() => {});
     return () => { if (url) URL.revokeObjectURL(url); };
-  }, [item.id]);
+  }, [id, n]);
   if (!src) return html`<div class="notice">Файл загружается…</div>`;
-  if (item.kind === 'photo') return html`<img class="preview" src=${src} alt="" />`;
-  if (['video', 'video_note', 'animation'].includes(item.kind)) {
+  if (kind === 'photo') return html`<img class="preview" src=${src} alt="" />`;
+  if (['video', 'video_note', 'animation'].includes(kind)) {
     return html`<video class="preview" src=${src} controls playsinline />`;
   }
-  if (['voice', 'audio'].includes(item.kind)) return html`<audio class="preview" src=${src} controls />`;
-  return html`<a class="btn" href=${src} download=${item.file_name || 'file'}>📎 Скачать</a>`;
+  if (['voice', 'audio'].includes(kind)) return html`<audio class="preview" src=${src} controls />`;
+  return html`<a class="btn" href=${src} download=${name || 'file'}>📎 ${name || 'Скачать'}</a>`;
+}
+
+function FilePreview({ item }) {
+  if (item.kind === 'album') {
+    return html`${item.files.map(f => html`<${MediaFile} id=${item.id} n=${f.index} kind=${f.kind} name=${f.file_name} />`)}`;
+  }
+  return html`<${MediaFile} id=${item.id} n=${0} kind=${item.kind} name=${item.file_name} />`;
 }
 
 function ItemView({ id, meta, reload }) {

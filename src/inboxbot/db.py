@@ -61,6 +61,16 @@ CREATE TABLE IF NOT EXISTS invites (
     used_by    INTEGER
 );
 
+CREATE TABLE IF NOT EXISTS item_files (
+    id        INTEGER PRIMARY KEY,
+    item_id   INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    position  INTEGER NOT NULL,
+    kind      TEXT NOT NULL,
+    file_id   TEXT NOT NULL,
+    file_name TEXT
+);
+CREATE INDEX IF NOT EXISTS item_files_item ON item_files(item_id, position);
+
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL

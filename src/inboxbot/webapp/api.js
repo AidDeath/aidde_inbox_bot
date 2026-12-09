@@ -15,8 +15,8 @@ export async function api(path, { method = 'GET', body } = {}) {
   return data;
 }
 
-export async function fileUrl(id) {
-  const res = await fetch(`/api/items/${id}/file`, { headers: { Authorization: 'tma ' + initData } });
+export async function fileUrl(id, n = 0) {
+  const res = await fetch(`/api/items/${id}/file?n=${n}`, { headers: { Authorization: 'tma ' + initData } });
   if (!res.ok) throw new Error(`файл: ${res.status}`);
   return URL.createObjectURL(await res.blob());
 }

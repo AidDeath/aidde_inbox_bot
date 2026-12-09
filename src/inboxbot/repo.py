@@ -108,6 +108,16 @@ class Repo:
         sets = ', '.join(f'{k}=?' for k in fields)
         self.c.execute(f'UPDATE items SET {sets} WHERE id=?', (*fields.values(), iid))
 
+    def add_files(self, iid: int, files: list[dict[str, Any]]) -> None:
+        for pos, f in enumerate(files):
+            self.c.execute(
+                'INSERT INTO item_files (item_id, position, kind, file_id, file_name) VALUES (?,?,?,?,?)',
+                (iid, pos, f['kind'], f['file_id'], f.get('file_name')),
+            )
+
+    def list_files(self, iid: int) -> list[dict[str, Any]]:
+        return self._rows('SELECT * FROM item_files WHERE item_id=? ORDER BY position', (iid,))
+
     def delete_item(self, iid: int) -> None:
         self.c.execute('DELETE FROM items WHERE id=?', (iid,))
 
@@ -239,8 +249,12 @@ class Repo:
     def set_card_msg(self, uid: int, chat_id: int, msg_id: int) -> None:
         self.c.execute('UPDATE views SET chat_id=?, card_msg_id=? WHERE user_id=?', (chat_id, msg_id, uid))
 
-    def set_aux(self, uid: int, msg_id: int | None) -> None:
-        self.c.execute('UPDATE views SET aux_msg_id=? WHERE user_id=?', (msg_id, uid))
+    def set_aux(self, uid: int, msg_ids: int | list[int] | None) -> None:
+        if isinstance(msg_ids, list):
+            value = ','.join(str(i) for i in msg_ids) or None
+        else:
+            value = msg_ids
+        self.c.execute('UPDATE views SET aux_msg_id=? WHERE user_id=?', (value, uid))
 
     def set_edit(self, uid: int, iid: int | None) -> None:
         self.c.execute('UPDATE views SET edit_item=? WHERE user_id=?', (iid, uid))

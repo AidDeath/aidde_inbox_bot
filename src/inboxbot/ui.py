@@ -22,6 +22,7 @@ KIND_ICON = {
     'audio': '🎵',
     'video_note': '⭕',
     'animation': '🎞',
+    'album': '🖼',
 }
 SOURCE_LABEL = {'rule': ' (авто)', 'model': ' (авто)', 'hashtag': ' (хэштег)'}
 MODE_LABEL = {'inbox': '📥 Входящие', 'all': '📚 Все', 'star': '⭐ Избранное', 'archive': '🗄 Архив'}
@@ -87,7 +88,7 @@ def paginate(text: str, limit: int = PAGE_LIMIT) -> list[str]:
     return pages
 
 
-def card_text(item: dict, read: bool, adder: str, head: str) -> str:
+def card_text(item: dict, read: bool, adder: str, head: str, files: int = 0) -> str:
     title = item['title'] or '(без названия)'
     lines = [head, '', f"{KIND_ICON.get(item['kind'], '•')} <b>{esc(trunc(title, 200))}</b>"]
 
@@ -96,6 +97,8 @@ def card_text(item: dict, read: bool, adder: str, head: str) -> str:
         meta.append(esc(item['domain']))
     if item['content']:
         meta.append(f"⏱ {reading_minutes(item['content'])} мин")
+    if item['kind'] == 'album':
+        meta.append(f'{files} шт.')
     meta.append(f'👤 {esc(adder)}')
     meta.append(ago(item['created_at']))
     lines.append(' · '.join(meta))
@@ -133,7 +136,7 @@ def card_kb(item: dict, read: bool) -> InlineKeyboardMarkup:
         top.append(Btn(text='🔗 Открыть', url=item['url']))
     if item['content']:
         top.append(Btn(text='📖 Читать', callback_data=f'rd:{iid}:0'))
-    if item['file_id']:
+    if item['file_id'] or item['kind'] == 'album':
         top.append(Btn(text='📎 Файл', callback_data=f'c:f:{iid}'))
     if top:
         rows.append(top)
@@ -215,6 +218,7 @@ def card(repo: Repo, uid: int, view: dict) -> tuple[str, InlineKeyboardMarkup | 
         read,
         repo.user_name(item['added_by']),
         f'{head} · <b>{pos + 1}/{len(ids)}</b>',
+        len(repo.list_files(item['id'])) if item['kind'] == 'album' else 0,
     )
     return text, card_kb(item, read), item['id']
 

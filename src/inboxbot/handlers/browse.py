@@ -1,7 +1,14 @@
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandObject
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import (
+    CallbackQuery,
+    InputMediaAudio,
+    InputMediaDocument,
+    InputMediaPhoto,
+    InputMediaVideo,
+    Message,
+)
 
 from ..repo import Repo, now
 from ..ui import (
@@ -22,13 +29,15 @@ FILE_KINDS = {'photo', 'document', 'video', 'voice', 'audio', 'video_note', 'ani
 
 
 async def drop_aux(bot: Bot, repo: Repo, uid: int) -> None:
-    """Удаляет служебное сообщение пользователя (файл, текст статьи, приглашение к правке)."""
+    """Удаляет служебные сообщения пользователя (файлы, текст статьи, приглашение к правке)."""
     view = repo.get_view(uid)
     if not view:
         return
-    if view['aux_msg_id']:
+    for mid in str(view['aux_msg_id'] or '').split(','):
+        if not mid:
+            continue
         try:
-            await bot.delete_message(view['chat_id'], view['aux_msg_id'])
+            await bot.delete_message(view['chat_id'], int(mid))
         except TelegramBadRequest:
             pass
     repo.set_aux(uid, None)
@@ -141,6 +150,19 @@ async def send_file(bot: Bot, chat_id: int, item: dict):
     return await getattr(bot, f"send_{item['kind']}")(chat_id, item['file_id'])
 
 
+ALBUM_MEDIA = {'photo': InputMediaPhoto, 'video': InputMediaVideo, 'audio': InputMediaAudio}
+
+
+async def send_album(bot: Bot, chat_id: int, files: list[dict]) -> list[int]:
+    sent: list[int] = []
+    for start in range(0, len(files), 10):
+        chunk = files[start : start + 10]
+        media = [ALBUM_MEDIA.get(f['kind'], InputMediaDocument)(media=f['file_id']) for f in chunk]
+        messages = await bot.send_media_group(chat_id, media)
+        sent += [m.message_id for m in messages]
+    return sent
+
+
 @router.callback_query(F.data.startswith('c:'))
 async def card_action(cb: CallbackQuery, bot: Bot, repo: Repo, rules, user: dict) -> None:
     uid = user['tg_id']
@@ -156,6 +178,10 @@ async def card_action(cb: CallbackQuery, bot: Bot, repo: Repo, rules, user: dict
 
     if act in ('n', 'p'):
         repo.set_pos(uid, max(0, view['pos'] + (1 if act == 'n' else -1)))
+    elif act == 'f' and item and item['kind'] == 'album':
+        repo.set_aux(uid, await send_album(bot, cb.from_user.id, repo.list_files(iid)))
+        await cb.answer()
+        return
     elif act == 'f' and item and item['file_id'] and item['kind'] in FILE_KINDS:
         sent = await send_file(bot, cb.from_user.id, item)
         repo.set_aux(uid, sent.message_id)

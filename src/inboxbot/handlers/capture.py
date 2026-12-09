@@ -18,6 +18,9 @@ router = Router(name='capture')
 HASHTAG_ONLY_RE = re.compile(r'^\s*(?:[-−]?#[\w\-]{2,40}\s*)+$')
 MEDIA = F.photo | F.document | F.video | F.voice | F.audio | F.video_note | F.animation
 background: set[asyncio.Task] = set()
+ALBUM_WAIT = 1.5
+albums: dict[str, list[Message]] = {}
+album_timers: dict[str, asyncio.Task] = {}
 
 
 def spawn(coro) -> None:
@@ -152,25 +155,53 @@ async def on_text(message: Message, bot: Bot, repo: Repo, rules, user: dict) -> 
     await save_text(message, repo, rules, uid)
 
 
+def media_info(m: Message) -> tuple[str, str, str | None, str]:
+    if m.photo:
+        return 'photo', m.photo[-1].file_id, None, 'Фото'
+    if m.animation:
+        return 'animation', m.animation.file_id, m.animation.file_name, 'Анимация'
+    if m.document:
+        return 'document', m.document.file_id, m.document.file_name, 'Файл'
+    if m.video:
+        return 'video', m.video.file_id, m.video.file_name, 'Видео'
+    if m.video_note:
+        return 'video_note', m.video_note.file_id, None, 'Кружок'
+    if m.voice:
+        return 'voice', m.voice.file_id, None, f'Голосовое {m.voice.duration} с'
+    return 'audio', m.audio.file_id, m.audio.file_name, (m.audio.title or 'Аудио')
+
+
+async def flush_album(group_id: str, repo: Repo, rules, uid: int) -> None:
+    await asyncio.sleep(ALBUM_WAIT)
+    parts = sorted(albums.pop(group_id, []), key=lambda m: m.message_id)
+    album_timers.pop(group_id, None)
+    if not parts:
+        return
+    caption = next((p.caption for p in parts if p.caption), '') or ''
+    files = [{'kind': k, 'file_id': f, 'file_name': n} for k, f, n, _ in map(media_info, parts)]
+    title = trunc(caption.splitlines()[0], 120) if caption.strip() else f'Альбом из {len(files)}'
+    iid = repo.add_item(kind='album', title=title, note=caption, added_by=uid)
+    repo.add_files(iid, files)
+    apply_auto(repo, rules, iid)
+    await parts[0].reply(f'✅ Сохранил альбом #{iid} ({len(files)} шт.)')
+
+
+def queue_album(message: Message, repo: Repo, rules, uid: int) -> None:
+    group_id = message.media_group_id
+    albums.setdefault(group_id, []).append(message)
+    previous = album_timers.get(group_id)
+    if previous:
+        previous.cancel()
+    album_timers[group_id] = asyncio.create_task(flush_album(group_id, repo, rules, uid))
+
+
 @router.message(MEDIA)
 async def on_media(message: Message, repo: Repo, rules, user: dict) -> None:
-    m = message
-    if m.photo:
-        kind, file_id, name, label = 'photo', m.photo[-1].file_id, None, 'Фото'
-    elif m.animation:
-        kind, file_id, name, label = 'animation', m.animation.file_id, m.animation.file_name, 'Анимация'
-    elif m.document:
-        kind, file_id, name, label = 'document', m.document.file_id, m.document.file_name, 'Файл'
-    elif m.video:
-        kind, file_id, name, label = 'video', m.video.file_id, m.video.file_name, 'Видео'
-    elif m.video_note:
-        kind, file_id, name, label = 'video_note', m.video_note.file_id, None, 'Кружок'
-    elif m.voice:
-        kind, file_id, name, label = 'voice', m.voice.file_id, None, f'Голосовое {m.voice.duration} с'
-    else:
-        kind, file_id, name, label = 'audio', m.audio.file_id, m.audio.file_name, (m.audio.title or 'Аудио')
-
-    caption = m.caption or ''
+    if message.media_group_id:
+        queue_album(message, repo, rules, user['tg_id'])
+        return
+    kind, file_id, name, label = media_info(message)
+    caption = message.caption or ''
     title = trunc(caption.splitlines()[0], 120) if caption.strip() else (name or label)
     iid = repo.add_item(
         kind=kind,
