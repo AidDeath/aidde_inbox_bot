@@ -35,15 +35,25 @@ uv run python -m inboxbot
 `OWNER_ID` в `.env` сначала `0`. Напиши боту `/start` — он ответит твоим ID.
 Впиши его в `OWNER_ID`, перезапусти. После этого `/invite` работает.
 
-## Запуск как сервис (без root)
+## Развёртывание на сервере (Debian 13)
 
 ```sh
-mkdir -p ~/.config/systemd/user
-cp deploy/inboxbot.service ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now inboxbot
-loginctl enable-linger "$USER"
+git clone git@github.com:AidDeath/aidde_inbox_bot.git
+cd aidde_inbox_bot
+./deploy/install.sh
 ```
+
+`install.sh` запускать от обычного пользователя, не от root. Скрипт:
+
+- ставит `git`, `sqlite3`, `curl` через apt, если есть sudo;
+- ставит `uv` и зависимости строго по `uv.lock`;
+- спрашивает токен бота, `OWNER_ID` и часовой пояс, создаёт `.env` с правами 600;
+- регистрирует пользовательский юнит `inboxbot`, включает автозапуск и linger;
+- запускает бота и проверяет, что он поднялся.
+
+Повторный запуск безопасен: `.env` не перезаписывается.
+
+Обновление: `./deploy/update.sh` (git pull, зависимости, перезапуск).
 
 Бэкап: `deploy/backup.sh` (SQLite `.backup`, gzip, хранит 30 копий).
 
