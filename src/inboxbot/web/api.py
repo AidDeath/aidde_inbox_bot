@@ -1,6 +1,5 @@
 import io
 import mimetypes
-import re
 from typing import Any
 from urllib.parse import quote
 
@@ -8,16 +7,14 @@ from aiogram.exceptions import TelegramBadRequest
 from aiohttp import web
 
 from ..classify import apply_auto
-from ..handlers.capture import hashtags
 from ..repo import Repo, now
 from ..ui import trunc
 from .keys import BOT, REPO, RULES, USER
 
-MODES = {'inbox', 'all', 'star', 'archive', 'tag', 'cat', 'search'}
+MODES = {'inbox', 'all', 'star', 'archive', 'cat', 'search'}
 MAX_PAGE = 50
 MAX_FILE = 20 * 1024 * 1024
 MAX_NOTE = 4000
-TAG_NAME = re.compile(r'^[\w\-]{2,40}$')
 FILE_TYPES = {
     'photo': 'image/jpeg',
     'video': 'video/mp4',
@@ -26,7 +23,7 @@ FILE_TYPES = {
     'voice': 'audio/ogg',
     'audio': 'audio/mpeg',
 }
-PATCH_FIELDS = {'starred', 'archived', 'read', 'category', 'note', 'remind_in_days', 'tags_add', 'tags_remove'}
+PATCH_FIELDS = {'starred', 'archived', 'read', 'category', 'note', 'remind_in_days'}
 
 
 class BadInput(ValueError):
@@ -51,8 +48,7 @@ def brief(repo: Repo, item: dict[str, Any], uid: int) -> dict[str, Any]:
         'archived': item['status'] == 'archived',
         'read': repo.is_read(item['id'], uid),
         'category': item['category'],
-        'category_auto': bool(item['category']) and item['category_src'] != 'manual',
-        'tags': repo.item_tags(item['id']),
+        'category_source': item['category_src'],
         'has_file': bool(item['file_id']),
         'has_text': bool(item['content']),
         'remind_at': item['remind_at'],
@@ -80,16 +76,6 @@ def _bool(body: dict, key: str) -> bool:
     return body[key]
 
 
-def _tags(body: dict, key: str) -> list[str]:
-    value = body[key]
-    if not isinstance(value, list) or not all(isinstance(t, str) for t in value):
-        raise BadInput(f'{key}: нужен список строк')
-    names = [t.strip().lstrip('#').lower() for t in value]
-    if not all(TAG_NAME.match(n) for n in names):
-        raise BadInput(f'{key}: теги от 2 до 40 символов: буквы, цифры, _ и -')
-    return names
-
-
 def _apply_patch(request: web.Request, iid: int, body: dict) -> None:
     repo: Repo = request.app[REPO]
     rules = request.app[RULES]
@@ -100,7 +86,6 @@ def _apply_patch(request: web.Request, iid: int, body: dict) -> None:
             raise BadInput('note: текст не может быть пустым')
         text = body['note'].strip()[:MAX_NOTE]
         repo.update_item(iid, title=trunc(text.splitlines()[0], 120), note=text)
-        repo.add_tags(iid, hashtags(text))
         apply_auto(repo, rules, iid)
     if 'category' in body:
         value = body['category']
@@ -127,10 +112,6 @@ def _apply_patch(request: web.Request, iid: int, body: dict) -> None:
             repo.set_remind(iid, now() + days * 86400)
         else:
             raise BadInput('remind_in_days: число от 1 до 365 или null')
-    for key, add in (('tags_add', True), ('tags_remove', False)):
-        if key in body:
-            names = _tags(body, key)
-            (repo.add_tags if add else repo.remove_tags)(iid, names)
 
 
 def _item_or_404(request: web.Request) -> dict[str, Any] | None:
@@ -247,7 +228,6 @@ async def meta(request: web.Request) -> web.Response:
                 'role': user['role'],
             },
             'categories': [{'name': n, 'n': counts.get(n, 0)} for n in rules.names],
-            'tags': repo.tag_counts(),
             'stats': stats,
         }
     )

@@ -9,10 +9,13 @@ from typing import Any
 from .repo import Repo
 
 RULES_FILE = Path(__file__).with_name('categories.toml')
+HASHTAG = re.compile(r'(?<![\w#])#([\w\-]{2,40})')
 WORD = re.compile(r'\w{3,}')
+HASHTAG_POINTS = 5
 DOMAIN_POINTS = 3
 MIN_TRAIN = 5
 MIN_CONFIDENCE = 0.6
+LOCKED_SOURCES = ('manual', 'hashtag')
 
 
 @dataclass
@@ -45,22 +48,43 @@ def load_rules(path: Path = RULES_FILE) -> Rules:
     return Rules(categories, dict(data.get('kinds', {})))
 
 
+def hashtags(text: str) -> list[str]:
+    return [m.group(1).casefold() for m in HASHTAG.finditer(text or '')]
+
+
+def hashtag_category(rules: Rules, name: str) -> str | None:
+    key = name.casefold().lstrip('#')
+    for cat in rules.categories:
+        if cat.name.casefold() == key:
+            return cat.name
+    return None
+
+
 def _text(item: dict[str, Any]) -> str:
     return ' '.join(p for p in (item.get('title'), item.get('description'), item.get('note')) if p).lower()
 
 
-def rule_category(rules: Rules, item: dict[str, Any]) -> str | None:
+def rule_category(rules: Rules, item: dict[str, Any]) -> tuple[str, str] | None:
     domain = (item.get('domain') or '').lower()
     text = _text(item)
-    best, best_score = None, 0
+    tagged = {hashtag_category(rules, h) for h in hashtags(text)} - {None}
+    best: tuple[str, str] | None = None
+    best_score = 0
     for cat in rules.categories:
         score = 0
+        source = 'rule'
+        if cat.name in tagged:
+            score += HASHTAG_POINTS
+            source = 'hashtag'
         if domain and any(domain == d or domain.endswith('.' + d) for d in cat.domains):
             score += DOMAIN_POINTS
         score += sum(1 for k in cat.keywords if k in text)
         if score > best_score:
-            best, best_score = cat.name, score
-    return best or rules.kinds.get(item.get('kind'))
+            best, best_score = (cat.name, source), score
+    if best:
+        return best
+    kind = rules.kinds.get(item.get('kind'))
+    return (kind, 'rule') if kind else None
 
 
 def tokens(item: dict[str, Any]) -> list[str]:
@@ -106,7 +130,7 @@ class NaiveBayes:
 def auto_category(rules: Rules, repo: Repo, item: dict[str, Any]) -> tuple[str, str] | None:
     rule = rule_category(rules, item)
     if rule:
-        return rule, 'rule'
+        return rule
     labeled = repo.labeled_items()
     if len(labeled) < MIN_TRAIN:
         return None
@@ -119,8 +143,21 @@ def auto_category(rules: Rules, repo: Repo, item: dict[str, Any]) -> tuple[str, 
 
 def apply_auto(repo: Repo, rules: Rules, iid: int) -> None:
     item = repo.get_item(iid)
-    if item is None or item['category_src'] == 'manual':
+    if item is None or item['category_src'] in LOCKED_SOURCES:
         return
     result = auto_category(rules, repo, item)
     if result:
         repo.set_category(iid, result[0], result[1])
+
+
+def migrate_legacy_tags(repo: Repo, rules: Rules) -> None:
+    """Старые теги, совпавшие с названием категории, становятся категорией. Остальные теги удаляются."""
+    pairs = repo.legacy_tag_pairs()
+    if pairs is None:
+        return
+    for iid, name in pairs:
+        cat = hashtag_category(rules, name)
+        item = repo.get_item(iid)
+        if cat and item and item['category_src'] != 'manual':
+            repo.set_category(iid, cat, 'hashtag')
+    repo.drop_legacy_tags()

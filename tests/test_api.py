@@ -29,7 +29,7 @@ def run(scenario):
 
 def test_list_and_detail(repo):
     a = repo.add_item(kind='note', title='Про sqlite', note='Про sqlite WAL', added_by=2)
-    repo.add_tags(a, ['sqlite'])
+    repo.set_category(a, 'Пометки', 'manual')
 
     async def scenario():
         async with TestClient(TestServer(create_app(repo, TOKEN))) as client:
@@ -38,7 +38,8 @@ def test_list_and_detail(repo):
             assert body['total'] == 1
             item = body['items'][0]
             assert item['id'] == a and item['added_by'] == 'Петя'
-            assert item['tags'] == ['sqlite'] and item['read'] is False
+            assert item['category'] == 'Пометки' and item['category_source'] == 'manual'
+            assert item['read'] is False
 
             detail = await (await client.get(f'/api/items/{a}', headers=auth(1))).json()
             assert detail['note'] == 'Про sqlite WAL' and detail['can_delete'] is False
@@ -55,12 +56,12 @@ def test_patch_flags_and_category(repo):
     async def scenario():
         async with TestClient(TestServer(create_app(repo, TOKEN))) as client:
             resp = await client.patch(
-                f'/api/items/{a}', headers=auth(1), json={'starred': True, 'read': True, 'category': 'Дом'}
+                f'/api/items/{a}', headers=auth(1), json={'starred': True, 'read': True, 'category': 'Фильмы'}
             )
             assert resp.status == 200
             body = await resp.json()
-            assert body['starred'] and body['read'] and body['category'] == 'Дом'
-            assert body['category_auto'] is False
+            assert body['starred'] and body['read'] and body['category'] == 'Фильмы'
+            assert body['category_source'] == 'manual'
 
             bad = await client.patch(f'/api/items/{a}', headers=auth(1), json={'category': 'Нет такой'})
             assert bad.status == 400
@@ -77,23 +78,18 @@ def test_patch_flags_and_category(repo):
     run(scenario)
 
 
-def test_patch_note_updates_title_and_tags(repo):
+def test_patch_note_updates_title(repo):
     a = repo.add_item(kind='note', title='old', note='old', added_by=1)
 
     async def scenario():
         async with TestClient(TestServer(create_app(repo, TOKEN))) as client:
-            resp = await client.patch(
-                f'/api/items/{a}', headers=auth(1), json={'note': 'Новая мысль\nтекст #идеи'}
-            )
+            resp = await client.patch(f'/api/items/{a}', headers=auth(1), json={'note': 'Новая мысль\nтекст'})
             body = await resp.json()
             assert body['title'] == 'Новая мысль'
-            assert 'идеи' in body['tags']
+            assert 'tags' not in body
 
-            resp = await client.patch(f'/api/items/{a}', headers=auth(1), json={'tags_add': ['work'], 'tags_remove': ['идеи']})
-            assert set((await resp.json())['tags']) == {'work'}
-
-            bad = await client.patch(f'/api/items/{a}', headers=auth(1), json={'tags_add': ['x']})
-            assert bad.status == 400
+            removed = await client.patch(f'/api/items/{a}', headers=auth(1), json={'tags_add': ['x']})
+            assert removed.status == 400
 
     run(scenario)
 
@@ -135,7 +131,7 @@ def test_meta_contains_categories_and_stats(repo):
         async with TestClient(TestServer(create_app(repo, TOKEN))) as client:
             body = await (await client.get('/api/meta', headers=auth(1))).json()
             names = [c['name'] for c in body['categories']]
-            assert 'Разработка' in names
+            assert 'Фильмы' in names
             assert body['me']['name'] == 'Ваня'
             assert 'total' in body['stats']
 

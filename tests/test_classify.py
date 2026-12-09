@@ -1,8 +1,16 @@
-from pathlib import Path
+import sqlite3
 
 import pytest
 
-from inboxbot.classify import NaiveBayes, apply_auto, load_rules, rule_category, tokens
+from inboxbot.classify import (
+    NaiveBayes,
+    apply_auto,
+    hashtag_category,
+    load_rules,
+    migrate_legacy_tags,
+    rule_category,
+    tokens,
+)
 from inboxbot.db import connect
 from inboxbot.repo import Repo
 
@@ -35,23 +43,42 @@ def repo(tmp_path):
 
 def test_shipped_rules_file_loads():
     rules = load_rules()
-    assert 'Разработка' in rules.names
+    assert rules.names == ['Планы', 'Секреты', 'Медиа', 'Покупки', 'Фильмы', 'Книги', 'Музыка', 'Пометки', 'Напоминания']
     assert rules.kinds.get('photo') == 'Медиа'
+    assert rules.kinds.get('note') == 'Пометки'
+
+
+def test_hashtag_wins_and_is_case_insensitive():
+    shipped = load_rules()
+    item = {'kind': 'link', 'domain': 'ozon.ru', 'title': 'Тест', 'description': '', 'note': 'Смотрю #ФИЛЬМЫ'}
+    assert rule_category(shipped, item) == ('Фильмы', 'hashtag')
+    assert hashtag_category(shipped, '#Книги') == 'Книги'
+    assert hashtag_category(shipped, 'сериалы') is None
+
+
+def test_shipped_domain_and_kind_rules():
+    shipped = load_rules()
+    shop = {'kind': 'link', 'domain': 'ozon.ru', 'title': 'Кроссовки', 'description': '', 'note': ''}
+    assert rule_category(shipped, shop) == ('Покупки', 'rule')
+    note = {'kind': 'note', 'domain': '', 'title': 'Просто мысль', 'description': '', 'note': 'Просто мысль'}
+    assert rule_category(shipped, note) == ('Пометки', 'rule')
 
 
 def test_domain_beats_keyword(rules):
     item = {'kind': 'link', 'domain': 'gist.github.com', 'title': 'купить цену', 'description': '', 'note': ''}
-    assert rule_category(rules, item) == 'Разработка'
+    assert rule_category(rules, item) == ('Разработка', 'rule')
 
 
 def test_keywords_score(rules):
     item = {'kind': 'note', 'domain': '', 'title': 'Купить молоко, цена 100', 'description': '', 'note': ''}
-    assert rule_category(rules, item) == 'Покупки'
+    assert rule_category(rules, item) == ('Покупки', 'rule')
 
 
 def test_kind_fallback_and_none(rules):
-    assert rule_category(rules, {'kind': 'photo', 'domain': '', 'title': 'x', 'description': '', 'note': ''}) == 'Медиа'
-    assert rule_category(rules, {'kind': 'note', 'domain': '', 'title': 'x', 'description': '', 'note': ''}) is None
+    photo = {'kind': 'photo', 'domain': '', 'title': 'x', 'description': '', 'note': ''}
+    assert rule_category(rules, photo) == ('Медиа', 'rule')
+    plain = {'kind': 'note', 'domain': '', 'title': 'x', 'description': '', 'note': 'x'}
+    assert rule_category(rules, plain) is None
 
 
 def test_naive_bayes_learns_split():
@@ -78,6 +105,17 @@ def test_apply_auto_uses_rule_and_keeps_manual(repo, rules):
     assert repo.get_item(iid)['category'] == 'Покупки'
 
 
+def test_hashtag_category_is_not_overridden_by_rules(repo):
+    shipped = load_rules()
+    iid = repo.add_item(kind='link', title='x', note='#книги про python', added_by=1)
+    apply_auto(repo, shipped, iid)
+    assert repo.get_item(iid)['category'] == 'Книги'
+    assert repo.get_item(iid)['category_src'] == 'hashtag'
+    repo.update_item(iid, note='ничего')
+    apply_auto(repo, shipped, iid)
+    assert repo.get_item(iid)['category'] == 'Книги'
+
+
 def test_model_needs_enough_labels(repo, rules):
     iid = repo.add_item(kind='note', title='рецепт борща', note='рецепт борща', added_by=1)
     apply_auto(repo, rules, iid)
@@ -94,3 +132,29 @@ def test_category_list_and_counts(repo):
 def test_tokens_include_domain(rules):
     toks = tokens({'domain': 'Habr.com', 'title': 'Тест', 'description': '', 'note': ''})
     assert 'domain:habr.com' in toks
+
+
+def test_legacy_tags_become_categories(tmp_path):
+    path = tmp_path / 'legacy.db'
+    conn = connect(path)
+    conn.executescript(
+        """
+        CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+        CREATE TABLE item_tags (item_id INTEGER NOT NULL, tag_id INTEGER NOT NULL, PRIMARY KEY (item_id, tag_id));
+        INSERT INTO tags (id, name) VALUES (1, 'фильмы'), (2, 'work');
+        """
+    )
+    r = Repo(conn)
+    r.add_user(1, 'vanya', 'Ваня')
+    a = r.add_item(kind='note', title='a', note='a', added_by=1)
+    b = r.add_item(kind='note', title='b', note='b', added_by=1)
+    conn.execute('INSERT INTO item_tags VALUES (?, 1)', (a,))
+    conn.execute('INSERT INTO item_tags VALUES (?, 2)', (a,))
+    conn.execute('INSERT INTO item_tags VALUES (?, 2)', (b,))
+    migrate_legacy_tags(r, load_rules())
+    assert r.get_item(a)['category'] == 'Фильмы'
+    assert r.get_item(a)['category_src'] == 'hashtag'
+    assert r.get_item(b)['category'] is None
+    assert r.legacy_tag_pairs() is None
+    assert conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE name='item_tags'").fetchone()[0] == 0
+    sqlite3.connect(path).close()

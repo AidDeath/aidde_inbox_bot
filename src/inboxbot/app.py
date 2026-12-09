@@ -7,7 +7,7 @@ from aiogram.enums import ParseMode
 from aiogram.types import BotCommand, MenuButtonWebApp, WebAppInfo
 
 from .access import AccessMiddleware
-from .classify import load_rules
+from .classify import load_rules, migrate_legacy_tags
 from .config import Settings
 from .db import connect
 from .handlers import routers
@@ -21,8 +21,6 @@ COMMANDS = [
     BotCommand(command='star', description='Избранное'),
     BotCommand(command='archive', description='Архив'),
     BotCommand(command='s', description='Поиск: /s запрос'),
-    BotCommand(command='tag', description='Открыть тег'),
-    BotCommand(command='tags', description='Список тегов'),
     BotCommand(command='cats', description='Категории'),
     BotCommand(command='cat', description='Открыть категорию'),
     BotCommand(command='read', description='Читать текст статьи'),
@@ -49,6 +47,7 @@ async def run() -> None:
     me = await bot.get_me()
 
     rules = load_rules()
+    migrate_legacy_tags(repo, rules)
     dp = Dispatcher(repo=repo, cfg=cfg, bot_username=me.username, rules=rules)
     middleware = AccessMiddleware(repo)
     dp.message.middleware(middleware)

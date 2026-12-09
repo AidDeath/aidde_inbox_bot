@@ -23,6 +23,7 @@ KIND_ICON = {
     'video_note': '⭕',
     'animation': '🎞',
 }
+SOURCE_LABEL = {'rule': ' (авто)', 'model': ' (авто)', 'hashtag': ' (хэштег)'}
 MODE_LABEL = {'inbox': '📥 Входящие', 'all': '📚 Все', 'star': '⭐ Избранное', 'archive': '🗄 Архив'}
 UNITS = {'h': 3600, 'ч': 3600, 'd': 86400, 'д': 86400, 'w': 604800, 'н': 604800}
 PAGE_LIMIT = 3300
@@ -62,8 +63,6 @@ def parse_duration(text: str) -> int | None:
 
 
 def mode_label(mode: str, arg: str) -> str:
-    if mode == 'tag':
-        return f'🏷 #{esc(arg)}'
     if mode == 'search':
         return f'🔎 «{esc(trunc(arg, 40))}»'
     if mode == 'cat':
@@ -88,7 +87,7 @@ def paginate(text: str, limit: int = PAGE_LIMIT) -> list[str]:
     return pages
 
 
-def card_text(item: dict, tags: list[str], read: bool, adder: str, head: str) -> str:
+def card_text(item: dict, read: bool, adder: str, head: str) -> str:
     title = item['title'] or '(без названия)'
     lines = [head, '', f"{KIND_ICON.get(item['kind'], '•')} <b>{esc(trunc(title, 200))}</b>"]
 
@@ -112,10 +111,7 @@ def card_text(item: dict, tags: list[str], read: bool, adder: str, head: str) ->
 
     footer = []
     if item['category']:
-        auto = '' if item['category_src'] == 'manual' else ' (авто)'
-        footer.append(f"📂 {esc(item['category'])}{auto}")
-    if tags:
-        footer.append(' '.join('#' + esc(t) for t in tags))
+        footer.append(f"📂 {esc(item['category'])}{SOURCE_LABEL.get(item['category_src'], '')}")
     if item['starred']:
         footer.append('⭐')
     if read:
@@ -216,7 +212,6 @@ def card(repo: Repo, uid: int, view: dict) -> tuple[str, InlineKeyboardMarkup | 
     read = repo.is_read(item['id'], uid)
     text = card_text(
         item,
-        repo.item_tags(item['id']),
         read,
         repo.user_name(item['added_by']),
         f'{head} · <b>{pos + 1}/{len(ids)}</b>',

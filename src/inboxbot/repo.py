@@ -115,7 +115,21 @@ class Repo:
         self.c.execute('UPDATE items SET category=?, category_src=? WHERE id=?', (name, src, iid))
 
     def labeled_items(self) -> list[dict[str, Any]]:
-        return self._rows("SELECT * FROM items WHERE category_src='manual' AND category IS NOT NULL")
+        return self._rows(
+            "SELECT * FROM items WHERE category_src IN ('manual', 'hashtag') AND category IS NOT NULL"
+        )
+
+    def legacy_tag_pairs(self) -> list[tuple[int, str]] | None:
+        if self._row("SELECT 1 FROM sqlite_master WHERE type='table' AND name='item_tags'") is None:
+            return None
+        rows = self.c.execute(
+            'SELECT it.item_id, t.name FROM item_tags it JOIN tags t ON t.id=it.tag_id ORDER BY it.item_id'
+        ).fetchall()
+        return [(r[0], r[1]) for r in rows]
+
+    def drop_legacy_tags(self) -> None:
+        self.c.execute('DROP TABLE IF EXISTS item_tags')
+        self.c.execute('DROP TABLE IF EXISTS tags')
 
     def category_counts(self) -> list[dict[str, Any]]:
         return self._rows(
@@ -135,37 +149,7 @@ class Repo:
         )
 
     def all_items(self) -> list[dict[str, Any]]:
-        items = self._rows('SELECT * FROM items ORDER BY id')
-        for item in items:
-            item['tags'] = self.item_tags(item['id'])
-        return items
-
-    # tags
-
-    def item_tags(self, iid: int) -> list[str]:
-        rows = self._rows(
-            'SELECT t.name FROM tags t JOIN item_tags it ON it.tag_id=t.id WHERE it.item_id=? ORDER BY t.name', (iid,)
-        )
-        return [r['name'] for r in rows]
-
-    def add_tags(self, iid: int, names: list[str]) -> None:
-        for name in names:
-            self.c.execute('INSERT OR IGNORE INTO tags (name) VALUES (?)', (name,))
-            self.c.execute(
-                'INSERT OR IGNORE INTO item_tags (item_id, tag_id) SELECT ?, id FROM tags WHERE name=?', (iid, name)
-            )
-
-    def remove_tags(self, iid: int, names: list[str]) -> None:
-        for name in names:
-            self.c.execute(
-                'DELETE FROM item_tags WHERE item_id=? AND tag_id=(SELECT id FROM tags WHERE name=?)', (iid, name)
-            )
-
-    def tag_counts(self) -> list[dict[str, Any]]:
-        return self._rows(
-            'SELECT t.name, COUNT(*) AS n FROM tags t JOIN item_tags it ON it.tag_id=t.id '
-            'GROUP BY t.name ORDER BY n DESC, t.name'
-        )
+        return self._rows('SELECT * FROM items ORDER BY id')
 
     # reads
 
@@ -206,12 +190,6 @@ class Repo:
             sql, args = "SELECT id FROM items WHERE status='archived' ORDER BY archived_at DESC, id DESC", ()
         elif mode == 'cat':
             sql = 'SELECT id FROM items WHERE category=? ORDER BY created_at DESC, id DESC'
-            args = (arg,)
-        elif mode == 'tag':
-            sql = (
-                'SELECT i.id FROM items i JOIN item_tags it ON it.item_id=i.id JOIN tags t ON t.id=it.tag_id '
-                'WHERE t.name=? ORDER BY i.created_at DESC, i.id DESC'
-            )
             args = (arg,)
         else:
             return []

@@ -6,7 +6,7 @@ from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import Message, ReactionTypeEmoji
 
-from ..classify import apply_auto
+from ..classify import apply_auto, hashtag_category
 from ..fetch import domain_of, extract_urls, fetch_preview, normalize_url, url_hash
 from ..repo import Repo
 from ..ui import ago, esc, refresh_stored, trunc
@@ -15,14 +15,9 @@ from .browse import drop_aux
 log = logging.getLogger(__name__)
 router = Router(name='capture')
 
-TAG_RE = re.compile(r'(?<![\w#])#([\w\-]{2,40})')
-TAG_ONLY_RE = re.compile(r'^\s*(?:[-−]?#[\w\-]{2,40}\s*)+$')
+HASHTAG_ONLY_RE = re.compile(r'^\s*(?:[-−]?#[\w\-]{2,40}\s*)+$')
 MEDIA = F.photo | F.document | F.video | F.voice | F.audio | F.video_note | F.animation
 background: set[asyncio.Task] = set()
-
-
-def hashtags(text: str) -> list[str]:
-    return sorted({m.group(1).lower() for m in TAG_RE.finditer(text or '')})
 
 
 def spawn(coro) -> None:
@@ -31,22 +26,31 @@ def spawn(coro) -> None:
     task.add_done_callback(background.discard)
 
 
-async def apply_tags_to_current(bot: Bot, repo: Repo, uid: int, text: str) -> bool:
+async def apply_hashtags_to_current(bot: Bot, repo: Repo, rules, uid: int, text: str) -> list[str]:
+    """Хэштеги-команды на текущей карточке. Возвращает хэштеги, которых нет среди категорий."""
     view = repo.get_view(uid)
     if not view:
-        return False
+        return []
     ids = repo.list_ids(view['mode'], view['arg'], uid)
     if not ids:
-        return False
+        return []
     iid = ids[min(max(view['pos'], 0), len(ids) - 1)]
-    add, remove = [], []
+    unknown = []
     for token in text.split():
-        name = token.lstrip('-−#').lower()
-        (remove if token[0] in '-−' else add).append(name)
-    repo.add_tags(iid, add)
-    repo.remove_tags(iid, remove)
+        negative = token[0] in '-−'
+        name = token.lstrip('-−#')
+        category = hashtag_category(rules, name)
+        if category is None:
+            unknown.append(name)
+            continue
+        item = repo.get_item(iid)
+        if negative:
+            if item['category'] == category:
+                repo.set_category(iid, None, None)
+        else:
+            repo.set_category(iid, category, 'hashtag')
     await refresh_stored(bot, repo, uid)
-    return True
+    return unknown
 
 
 async def apply_edit(message: Message, bot: Bot, repo: Repo, rules, uid: int, iid: int, text: str) -> None:
@@ -55,7 +59,6 @@ async def apply_edit(message: Message, bot: Bot, repo: Repo, rules, uid: int, ii
         await message.answer('Запись уже удалена.')
         return
     repo.update_item(iid, title=trunc(text.strip().splitlines()[0], 120), note=text)
-    repo.add_tags(iid, hashtags(text))
     apply_auto(repo, rules, iid)
     await drop_aux(bot, repo, uid)
     try:
@@ -91,7 +94,6 @@ async def enrich_link(repo: Repo, rules, iid: int, reply: Message) -> None:
 
 async def save_text(message: Message, repo: Repo, rules, uid: int) -> None:
     text = message.text or ''
-    tags = hashtags(text)
     urls = extract_urls(text)
     for entity in message.entities or []:
         if entity.type == 'text_link' and entity.url:
@@ -115,13 +117,11 @@ async def save_text(message: Message, repo: Repo, rules, uid: int) -> None:
             note=text,
             added_by=uid,
         )
-        repo.add_tags(iid, tags)
         reply = await message.reply(f'✅ Сохранил #{iid}')
         spawn(enrich_link(repo, rules, iid, reply))
     else:
         first = text.strip().splitlines()[0]
         iid = repo.add_item(kind='note', title=trunc(first, 120), note=text, added_by=uid)
-        repo.add_tags(iid, tags)
         apply_auto(repo, rules, iid)
         await message.reply(f'📝 Заметка #{iid}')
 
@@ -136,15 +136,19 @@ async def on_text(message: Message, bot: Bot, repo: Repo, rules, user: dict) -> 
     if view and view['edit_item']:
         await apply_edit(message, bot, repo, rules, uid, view['edit_item'], text)
         return
-    if TAG_ONLY_RE.match(text) and not extract_urls(text):
-        if await apply_tags_to_current(bot, repo, uid, text):
+    if HASHTAG_ONLY_RE.match(text):
+        unknown = await apply_hashtags_to_current(bot, repo, rules, uid, text)
+        if unknown:
+            names = ', '.join('#' + n for n in unknown)
+            await message.reply(f'Нет такой категории: {names}. Список: /cats')
+        else:
             try:
                 await bot.set_message_reaction(
                     message.chat.id, message.message_id, reaction=[ReactionTypeEmoji(emoji='👌')]
                 )
             except Exception:
                 pass
-            return
+        return
     await save_text(message, repo, rules, uid)
 
 
@@ -176,6 +180,5 @@ async def on_media(message: Message, repo: Repo, rules, user: dict) -> None:
         file_name=name,
         added_by=user['tg_id'],
     )
-    repo.add_tags(iid, hashtags(caption))
     apply_auto(repo, rules, iid)
     await message.reply(f'✅ Сохранил #{iid}')

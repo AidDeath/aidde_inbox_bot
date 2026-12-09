@@ -1,5 +1,7 @@
 # Категории и правила автоматического разбора.
 #
+# Хэштег с названием категории (#планы, #фильмы, ...) ставит запись в категорию.
+#   Это сильнее всех правил: 5 очков.
 # domains  — совпадение домена (и поддоменов) даёт 3 очка.
 # keywords — каждое вхождение слова в заголовок, описание или текст даёт 1 очко.
 # Побеждает категория с максимумом очков. Если очков нет, работает [kinds].
@@ -8,34 +10,36 @@
 #
 # Имена в кавычках: в TOML bare-ключи не могут содержать кириллицу.
 
-[categories."Разработка"]
-domains = ["github.com", "gitlab.com", "stackoverflow.com", "pypi.org", "npmjs.com", "docs.python.org", "developer.mozilla.org"]
-keywords = ["python", "javascript", "sqlite", "docker", "linux", "api", "git", "библиотек", "deploy"]
+[categories."Планы"]
+keywords = ["план", "цель", "сделать", "проект", "дедлайн", "todo"]
 
-[categories."Статьи"]
-domains = ["habr.com", "medium.com", "vc.ru", "dev.to"]
-keywords = ["статья", "гайд", "обзор", "руководство"]
+[categories."Секреты"]
+keywords = ["пароль", "password", "секрет", "логин", "pin-код"]
 
-[categories."Новости"]
-domains = ["lenta.ru", "rbc.ru", "bbc.com", "bbc.co.uk", "news.ycombinator.com", "meduza.io"]
-keywords = ["новости", "сегодня", "сообщил"]
-
-[categories."Видео"]
-domains = ["youtube.com", "youtu.be", "vimeo.com", "rutube.ru", "twitch.tv"]
+[categories."Медиа"]
+domains = ["youtube.com", "youtu.be", "vimeo.com", "rutube.ru", "twitch.tv", "instagram.com", "tiktok.com"]
 
 [categories."Покупки"]
-domains = ["ozon.ru", "wildberries.ru", "amazon.com", "aliexpress.ru", "market.yandex.ru"]
+domains = ["ozon.ru", "wildberries.ru", "aliexpress.ru", "market.yandex.ru", "amazon.com"]
 keywords = ["купить", "цена", "заказ", "скидк", "доставк"]
 
-[categories."Финансы"]
-domains = ["sberbank.ru", "tbank.ru", "tinkoff.ru"]
-keywords = ["налог", "банк", "ипотек", "инвест", "вклад", "кредит"]
+[categories."Фильмы"]
+domains = ["kinopoisk.ru", "imdb.com", "themoviedb.org", "ivi.ru", "okko.tv", "netflix.com"]
+keywords = ["фильм", "сериал", "трейлер"]
 
-[categories."Здоровье"]
-keywords = ["здоровь", "врач", "симптом", "тренировк", "питани", "лекарств"]
+[categories."Книги"]
+domains = ["litres.ru", "livelib.ru", "goodreads.com", "bookmate.ru"]
+keywords = ["книг", "роман", "читать"]
 
-[categories."Дом"]
-keywords = ["ремонт", "дача", "квартир", "мебел", "рецепт"]
+[categories."Музыка"]
+domains = ["music.yandex.ru", "open.spotify.com", "music.apple.com", "soundcloud.com", "bandcamp.com"]
+keywords = ["альбом", "трек", "плейлист", "музык", "песн"]
+
+[categories."Пометки"]
+keywords = ["заметк", "идея", "мысл"]
+
+[categories."Напоминания"]
+keywords = ["напомни", "напоминани", "не забыть", "не забудь"]
 
 [kinds]
 photo = "Медиа"
@@ -44,4 +48,5 @@ video_note = "Медиа"
 animation = "Медиа"
 voice = "Медиа"
 audio = "Медиа"
-document = "Файлы"
+document = "Медиа"
+note = "Пометки"

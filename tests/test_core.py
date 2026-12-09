@@ -45,14 +45,6 @@ def test_read_mark_is_per_user(repo):
     assert repo.list_ids('inbox', '', 2) == [iid]
 
 
-def test_tags_add_and_filter(repo):
-    iid = repo.add_item(kind='note', title='a', note='a', added_by=1)
-    repo.add_tags(iid, ['sqlite', 'work'])
-    repo.remove_tags(iid, ['work'])
-    assert repo.item_tags(iid) == ['sqlite']
-    assert repo.list_ids('tag', 'sqlite', 1) == [iid]
-
-
 def test_unsafe_hosts_are_refused():
     with pytest.raises(UnsafeURL):
         asyncio.run(fetch_preview('http://127.0.0.1:8080/'))

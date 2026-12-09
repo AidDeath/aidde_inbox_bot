@@ -16,6 +16,7 @@ const KIND_ICON = {
   voice: '🎙', audio: '🎵', video_note: '⭕', animation: '🎞',
 };
 const PAGE = 20;
+const SOURCE_LABEL = { rule: ' (авто)', model: ' (авто)', hashtag: ' (хэштег)' };
 
 function ago(ts) {
   const d = Date.now() / 1000 - ts;
@@ -57,7 +58,7 @@ function Card({ item }) {
     item.starred && '★',
     item.read && '👁',
     item.archived && '🗄',
-    item.category && `📂 ${item.category}${item.category_auto ? ' (авто)' : ''}`,
+    item.category && `📂 ${item.category}${SOURCE_LABEL[item.category_source] || ''}`,
   ].filter(Boolean);
   return html`
     <a class="card ${item.read ? 'read' : ''}" href="#/item/${item.id}">
@@ -67,7 +68,6 @@ function Card({ item }) {
         <div class="meta">${item.domain || item.kind} · ${item.added_by} · ${ago(item.created_at)} назад</div>
         ${item.snippet ? html`<div class="snip">${item.snippet}</div>` : null}
         <div class="chips">
-          ${item.tags.map(t => html`<span class="tag">#${t}</span>`)}
           ${badges.map(b => html`<span class="badge">${b}</span>`)}
         </div>
       </div>
@@ -115,11 +115,6 @@ function Feed({ meta, reload }) {
           <button class=${view.mode === 'cat' && view.arg === c.name ? 'on' : ''}
             onClick=${() => setView({ mode: 'cat', arg: c.name })}>📂 ${c.name} ${c.n}</button>`)}
       </nav>
-      <nav class="chips-row">
-        ${meta.tags.slice(0, 12).map(t => html`
-          <button class=${view.mode === 'tag' && view.arg === t.name ? 'on' : ''}
-            onClick=${() => setView({ mode: 'tag', arg: t.name })}>#${t.name} ${t.n}</button>`)}
-      </nav>
     </header>
     <main>
       ${items.length === 0 && !busy ? html`<div class="notice">Пусто</div>` : null}
@@ -156,7 +151,6 @@ function ItemView({ id, meta, reload }) {
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
-  const [tagDraft, setTagDraft] = useState('');
 
   useEffect(() => {
     const back = () => { location.hash = '#/'; };
@@ -192,13 +186,6 @@ function ItemView({ id, meta, reload }) {
   if (error) return html`<div class="notice">${error}</div>`;
   if (!item) return html`<div class="notice">Загрузка…</div>`;
 
-  const addTag = e => {
-    e.preventDefault();
-    const name = tagDraft.trim().replace(/^#/, '');
-    if (name) patch({ tags_add: [name] });
-    setTagDraft('');
-  };
-
   return html`
     <main class="item">
       <h1>${KIND_ICON[item.kind] || '•'} ${item.title || '(без названия)'}</h1>
@@ -219,18 +206,10 @@ function ItemView({ id, meta, reload }) {
           ${meta.categories.map(c => html`
             <option value=${c.name} selected=${item.category === c.name}>${c.name}</option>`)}
         </select>
-        ${item.category_auto ? html`<small>определено автоматически</small>` : null}
+        ${item.category_source && item.category_source !== 'manual'
+          ? html`<small>определено автоматически: ${item.category_source === 'hashtag' ? 'по хэштегу' : 'по правилам'}</small>`
+          : null}
       </label>
-
-      <div class="field">Теги
-        <div class="chips">
-          ${item.tags.map(t => html`
-            <button class="tag tag-x" onClick=${() => patch({ tags_remove: [t] })}>#${t} ×</button>`)}
-        </div>
-        <form onSubmit=${addTag}>
-          <input placeholder="новый тег" value=${tagDraft} onInput=${e => setTagDraft(e.target.value)} />
-        </form>
-      </div>
 
       ${item.description ? html`<p class="desc">${item.description}</p>` : null}
 

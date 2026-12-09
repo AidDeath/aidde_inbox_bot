@@ -35,17 +35,6 @@ CREATE TABLE IF NOT EXISTS items (
 CREATE INDEX IF NOT EXISTS items_status ON items(status, created_at);
 CREATE INDEX IF NOT EXISTS items_remind ON items(remind_at);
 
-CREATE TABLE IF NOT EXISTS tags (
-    id   INTEGER PRIMARY KEY,
-    name TEXT NOT NULL UNIQUE
-);
-
-CREATE TABLE IF NOT EXISTS item_tags (
-    item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
-    tag_id  INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
-    PRIMARY KEY (item_id, tag_id)
-);
-
 CREATE TABLE IF NOT EXISTS reads (
     item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
     user_id INTEGER NOT NULL,

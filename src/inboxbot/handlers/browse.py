@@ -93,28 +93,6 @@ async def cmd_cat(message: Message, command: CommandObject, bot: Bot, repo: Repo
     await open_view(message, bot, repo, user['tg_id'], 'cat', name)
 
 
-@router.message(Command('tags'))
-async def cmd_tags(message: Message, repo: Repo) -> None:
-    counts = repo.tag_counts()
-    if not counts:
-        await message.answer('Тегов пока нет. Добавь хэштеги в сообщение: <code>#sqlite</code>')
-        return
-    lines = [f"#{c['name']} — {c['n']}" for c in counts]
-    await message.answer('🏷 <b>Теги</b>\n' + '\n'.join(lines) + '\n\nОткрыть: /tag имя')
-
-
-@router.message(Command('tag'))
-async def cmd_tag(message: Message, command: CommandObject, bot: Bot, repo: Repo, user: dict) -> None:
-    name = (command.args or '').strip().lstrip('#').lower()
-    if not name:
-        await cmd_tags(message, repo)
-        return
-    if not repo.list_ids('tag', name, user['tg_id']):
-        await message.answer(f'Тега #{name} нет.')
-        return
-    await open_view(message, bot, repo, user['tg_id'], 'tag', name)
-
-
 @router.message(Command('s'))
 async def cmd_search(message: Message, command: CommandObject, bot: Bot, repo: Repo, user: dict) -> None:
     query = (command.args or '').strip()
