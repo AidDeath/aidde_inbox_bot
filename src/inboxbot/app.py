@@ -47,7 +47,8 @@ async def run() -> None:
     bot = Bot(cfg.bot_token.get_secret_value(), default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     me = await bot.get_me()
 
-    dp = Dispatcher(repo=repo, cfg=cfg, bot_username=me.username, rules=load_rules())
+    rules = load_rules()
+    dp = Dispatcher(repo=repo, cfg=cfg, bot_username=me.username, rules=rules)
     middleware = AccessMiddleware(repo)
     dp.message.middleware(middleware)
     dp.callback_query.middleware(middleware)
@@ -56,7 +57,9 @@ async def run() -> None:
 
     await bot.set_my_commands(COMMANDS)
     job = asyncio.create_task(run_jobs(bot, repo, cfg))
-    api = await start_api(repo, cfg.bot_token.get_secret_value(), cfg.api_host, cfg.api_port)
+    api = await start_api(
+        repo, cfg.bot_token.get_secret_value(), cfg.api_host, cfg.api_port, bot=bot, rules=rules
+    )
     logging.getLogger(__name__).info('started as @%s, owner=%s', me.username, cfg.owner_id or 'not set')
     try:
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
