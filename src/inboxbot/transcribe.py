@@ -8,6 +8,7 @@ from faster_whisper import WhisperModel
 from .export import download
 from .heavy import HEAVY
 from .repo import Repo
+from .ui import trunc
 
 log = logging.getLogger(__name__)
 MODEL_NAME = 'base'
@@ -49,5 +50,5 @@ async def transcribe_item(bot, repo: Repo, iid: int) -> None:
     async with HEAVY:
         text = await asyncio.to_thread(_transcribe_sync, data)
     if text and repo.get_item(iid)['content'] == '':
-        repo.update_item(iid, content=text)
+        repo.update_item(iid, title=trunc(text, 120), content=text)
         log.info('transcript stored for item %s', iid)

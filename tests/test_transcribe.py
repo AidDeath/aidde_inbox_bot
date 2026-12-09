@@ -58,6 +58,7 @@ def test_voice_transcript_is_stored_as_content(repo, monkeypatch):
 
     item = repo.get_item(iid)
     assert item['content'] == 'купить молоко'
+    assert item['title'] == 'купить молоко'
     assert repo.list_ids('all', '', 1) == [iid]
 
 
