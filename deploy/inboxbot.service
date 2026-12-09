@@ -1,0 +1,22 @@
+# Пользовательский юнит, root не нужен.
+# Установка:
+#   mkdir -p ~/.config/systemd/user
+#   cp deploy/inboxbot.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now inboxbot
+#   loginctl enable-linger aiddeath      # чтобы работал без входа в сессию
+# Логи: journalctl --user -u inboxbot -f
+
+[Unit]
+Description=Inbox Telegram bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=%h/Dev/aidde_inbox_bot
+ExecStart=%h/.local/bin/uv run --project %h/Dev/aidde_inbox_bot python -m inboxbot
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,234 @@
+import html
+import re
+import time
+from datetime import datetime
+from typing import Any
+
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.types import InlineKeyboardButton as Btn
+from aiogram.types import InlineKeyboardMarkup
+
+from .fetch import reading_minutes
+from .repo import Repo
+
+KIND_ICON = {
+    'link': '🔗',
+    'note': '📝',
+    'photo': '🖼',
+    'document': '📎',
+    'video': '🎬',
+    'voice': '🎙',
+    'audio': '🎵',
+    'video_note': '⭕',
+    'animation': '🎞',
+}
+MODE_LABEL = {'inbox': '📥 Входящие', 'all': '📚 Все', 'star': '⭐ Избранное', 'archive': '🗄 Архив'}
+UNITS = {'h': 3600, 'ч': 3600, 'd': 86400, 'д': 86400, 'w': 604800, 'н': 604800}
+PAGE_LIMIT = 3300
+PIECE = 600
+
+
+def esc(value: Any) -> str:
+    return html.escape(str(value or ''), quote=False)
+
+
+def trunc(value: str, limit: int) -> str:
+    value = (value or '').strip()
+    return value if len(value) <= limit else value[: limit - 1].rstrip() + '…'
+
+
+def ago(ts: int) -> str:
+    d = int(time.time()) - ts
+    if d < 60:
+        return 'только что'
+    if d < 3600:
+        return f'{d // 60} мин назад'
+    if d < 86400:
+        return f'{d // 3600} ч назад'
+    return f'{d // 86400} дн. назад'
+
+
+def fmt_ts(ts: int) -> str:
+    return datetime.fromtimestamp(ts).strftime('%d.%m %H:%M')
+
+
+def parse_duration(text: str) -> int | None:
+    m = re.fullmatch(r'\s*(\d{1,4})\s*([a-zа-я]+)\s*', text or '', re.IGNORECASE)
+    if not m:
+        return None
+    unit = UNITS.get(m.group(2).lower())
+    return int(m.group(1)) * unit if unit else None
+
+
+def mode_label(mode: str, arg: str) -> str:
+    if mode == 'tag':
+        return f'🏷 #{esc(arg)}'
+    if mode == 'search':
+        return f'🔎 «{esc(trunc(arg, 40))}»'
+    return MODE_LABEL.get(mode, mode)
+
+
+def paginate(text: str, limit: int = PAGE_LIMIT) -> list[str]:
+    pieces = []
+    for line in text.split('\n'):
+        for start in range(0, max(len(line), 1), PIECE):
+            pieces.append(line[start : start + PIECE])
+    pages, current, size = [], [], 0
+    for piece in pieces:
+        cost = len(esc(piece)) + 1
+        if current and size + cost > limit:
+            pages.append('\n'.join(current))
+            current, size = [], 0
+        current.append(piece)
+        size += cost
+    pages.append('\n'.join(current))
+    return pages
+
+
+def card_text(item: dict, tags: list[str], read: bool, adder: str, head: str) -> str:
+    title = item['title'] or '(без названия)'
+    lines = [head, '', f"{KIND_ICON.get(item['kind'], '•')} <b>{esc(trunc(title, 200))}</b>"]
+
+    meta = []
+    if item['domain']:
+        meta.append(esc(item['domain']))
+    if item['content']:
+        meta.append(f"⏱ {reading_minutes(item['content'])} мин")
+    meta.append(f'👤 {esc(adder)}')
+    meta.append(ago(item['created_at']))
+    lines.append(' · '.join(meta))
+
+    if item['description']:
+        lines += ['', f"<i>{esc(trunc(item['description'], 400))}</i>"]
+    note = (item['note'] or '').strip()
+    if note and note != (item['url'] or ''):
+        if item['kind'] == 'note':
+            lines += ['', esc(trunc(note, 800))]
+        else:
+            lines += ['', '💬 ' + esc(trunc(note, 300))]
+
+    footer = []
+    if tags:
+        footer.append(' '.join('#' + esc(t) for t in tags))
+    if item['starred']:
+        footer.append('⭐')
+    if read:
+        footer.append('👁 прочитано')
+    if item['status'] == 'archived':
+        footer.append('🗄 в архиве')
+    if item['remind_at']:
+        footer.append(f"⏰ {fmt_ts(item['remind_at'])}")
+    if footer:
+        lines += ['', ' · '.join(footer)]
+    return '\n'.join(lines)
+
+
+def card_kb(item: dict, read: bool) -> InlineKeyboardMarkup:
+    iid = item['id']
+    rows = []
+    top = []
+    if item['kind'] == 'link' and item['url']:
+        top.append(Btn(text='🔗 Открыть', url=item['url']))
+    if item['content']:
+        top.append(Btn(text='📖 Читать', callback_data=f'rd:{iid}:0'))
+    if item['file_id']:
+        top.append(Btn(text='📎 Файл', callback_data=f'c:f:{iid}'))
+    if top:
+        rows.append(top)
+    rows.append(
+        [
+            Btn(text='★' if item['starred'] else '☆', callback_data=f'c:s:{iid}'),
+            Btn(text='↺ Непрочитано' if read else '✓ Прочитал', callback_data=f'c:r:{iid}'),
+            Btn(text='⏰ снять' if item['remind_at'] else '⏰ 3д', callback_data=f'c:l:{iid}'),
+            Btn(text='↩ Вернуть' if item['status'] == 'archived' else '🗄 В архив', callback_data=f'c:a:{iid}'),
+        ]
+    )
+    rows.append(
+        [
+            Btn(text='◀', callback_data='c:p:0'),
+            Btn(text='🗑', callback_data=f'c:d:{iid}'),
+            Btn(text='▶', callback_data='c:n:0'),
+        ]
+    )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def confirm_kb(iid: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [Btn(text='🗑 Удалить навсегда', callback_data=f'c:D:{iid}'), Btn(text='Отмена', callback_data=f'c:x:{iid}')]
+        ]
+    )
+
+
+def card(repo: Repo, uid: int, view: dict) -> tuple[str, InlineKeyboardMarkup | None, int | None]:
+    ids = repo.list_ids(view['mode'], view['arg'], uid)
+    head = mode_label(view['mode'], view['arg'])
+    if not ids:
+        return f'{head}\n\n📭 Здесь пусто', None, None
+    pos = min(max(view['pos'], 0), len(ids) - 1)
+    if pos != view['pos']:
+        repo.set_pos(uid, pos)
+    item = repo.get_item(ids[pos])
+    read = repo.is_read(item['id'], uid)
+    text = card_text(
+        item,
+        repo.item_tags(item['id']),
+        read,
+        repo.user_name(item['added_by']),
+        f'{head} · <b>{pos + 1}/{len(ids)}</b>',
+    )
+    return text, card_kb(item, read), item['id']
+
+
+def current_item_id(repo: Repo, uid: int) -> int | None:
+    view = repo.get_view(uid)
+    if not view:
+        return None
+    ids = repo.list_ids(view['mode'], view['arg'], uid)
+    if not ids:
+        return None
+    return ids[min(max(view['pos'], 0), len(ids) - 1)]
+
+
+def read_page(item: dict, page: int) -> tuple[str, InlineKeyboardMarkup]:
+    pages = paginate(item['content'])
+    page = min(max(page, 0), len(pages) - 1)
+    text = f"<i>{esc(trunc(item['title'], 120))}</i> · {page + 1}/{len(pages)}\n\n" + esc(pages[page])
+    nav = []
+    if page > 0:
+        nav.append(Btn(text='◀', callback_data=f"rp:{item['id']}:{page - 1}"))
+    nav.append(Btn(text=f'{page + 1}/{len(pages)}', callback_data='noop'))
+    if page < len(pages) - 1:
+        nav.append(Btn(text='▶', callback_data=f"rp:{item['id']}:{page + 1}"))
+    rows = [nav]
+    if item['url']:
+        rows.append([Btn(text='🔗 Оригинал', url=item['url'])])
+    return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+async def _edit(method, **kwargs) -> None:
+    try:
+        await method(**kwargs)
+    except TelegramBadRequest as exc:
+        if 'not modified' not in str(exc):
+            raise
+
+
+async def refresh_message(message, repo: Repo, uid: int) -> None:
+    text, kb, _ = card(repo, uid, repo.get_view(uid))
+    await _edit(message.edit_text, text=text, reply_markup=kb)
+
+
+async def refresh_stored(bot, repo: Repo, uid: int) -> None:
+    view = repo.get_view(uid)
+    if not view or not view['card_msg_id']:
+        return
+    text, kb, _ = card(repo, uid, view)
+    await _edit(
+        bot.edit_message_text,
+        text=text,
+        chat_id=view['chat_id'],
+        message_id=view['card_msg_id'],
+        reply_markup=kb,
+    )

@@ -1,0 +1,19 @@
+from pathlib import Path
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file='.env', env_file_encoding='utf-8', extra='ignore')
+
+    bot_token: SecretStr
+    owner_id: int = 0
+    data_dir: Path = Path('data')
+    digest_hour: int = 9
+    timezone: str = 'Europe/Moscow'
+    log_level: str = 'INFO'
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / 'inbox.db'

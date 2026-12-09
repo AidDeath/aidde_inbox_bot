@@ -1,0 +1,154 @@
+import asyncio
+import logging
+import re
+
+from aiogram import Bot, F, Router
+from aiogram.types import Message, ReactionTypeEmoji
+
+from ..fetch import domain_of, extract_urls, fetch_preview, normalize_url, url_hash
+from ..repo import Repo
+from ..ui import ago, esc, refresh_stored, trunc
+
+log = logging.getLogger(__name__)
+router = Router(name='capture')
+
+TAG_RE = re.compile(r'(?<![\w#])#([\w\-]{2,40})')
+TAG_ONLY_RE = re.compile(r'^\s*(?:[-−]?#[\w\-]{2,40}\s*)+$')
+MEDIA = F.photo | F.document | F.video | F.voice | F.audio | F.video_note | F.animation
+background: set[asyncio.Task] = set()
+
+
+def hashtags(text: str) -> list[str]:
+    return sorted({m.group(1).lower() for m in TAG_RE.finditer(text or '')})
+
+
+def spawn(coro) -> None:
+    task = asyncio.create_task(coro)
+    background.add(task)
+    task.add_done_callback(background.discard)
+
+
+async def apply_tags_to_current(bot: Bot, repo: Repo, uid: int, text: str) -> bool:
+    view = repo.get_view(uid)
+    if not view:
+        return False
+    ids = repo.list_ids(view['mode'], view['arg'], uid)
+    if not ids:
+        return False
+    iid = ids[min(max(view['pos'], 0), len(ids) - 1)]
+    add, remove = [], []
+    for token in text.split():
+        name = token.lstrip('-−#').lower()
+        (remove if token[0] in '-−' else add).append(name)
+    repo.add_tags(iid, add)
+    repo.remove_tags(iid, remove)
+    await refresh_stored(bot, repo, uid)
+    return True
+
+
+async def enrich_link(repo: Repo, iid: int, reply: Message) -> None:
+    item = repo.get_item(iid)
+    try:
+        preview = await fetch_preview(item['url'])
+    except Exception:
+        log.info('preview failed for %s', item['url'], exc_info=True)
+        return
+    title = preview.title or item['title']
+    repo.update_item(
+        iid,
+        title=title,
+        description=trunc(preview.description, 1000),
+        content=preview.content,
+        image_url=preview.image_url,
+        domain=preview.domain or item['domain'],
+    )
+    try:
+        await reply.edit_text(f'✅ {esc(trunc(title, 150))}\n#{iid}')
+    except Exception:
+        pass
+
+
+async def save_text(message: Message, repo: Repo, uid: int) -> None:
+    text = message.text or ''
+    tags = hashtags(text)
+    urls = extract_urls(text)
+    for entity in message.entities or []:
+        if entity.type == 'text_link' and entity.url:
+            urls.append(entity.url)
+
+    if urls:
+        url = normalize_url(urls[0])
+        existing = repo.get_item_by_hash(url_hash(url))
+        if existing:
+            await message.reply(
+                f"↩️ Уже есть: <b>{esc(trunc(existing['title'], 80))}</b> · #{existing['id']}, "
+                f"добавил {esc(repo.user_name(existing['added_by']))}, {ago(existing['created_at'])}"
+            )
+            return
+        iid = repo.add_item(
+            kind='link',
+            url=url,
+            url_hash=url_hash(url),
+            domain=domain_of(url),
+            title=url,
+            note=text,
+            added_by=uid,
+        )
+        repo.add_tags(iid, tags)
+        reply = await message.reply(f'✅ Сохранил #{iid}')
+        spawn(enrich_link(repo, iid, reply))
+    else:
+        first = text.strip().splitlines()[0]
+        iid = repo.add_item(kind='note', title=trunc(first, 120), note=text, added_by=uid)
+        repo.add_tags(iid, tags)
+        await message.reply(f'📝 Заметка #{iid}')
+
+
+@router.message(F.text)
+async def on_text(message: Message, bot: Bot, repo: Repo, user: dict) -> None:
+    text = message.text
+    if text.startswith('/'):
+        return
+    uid = user['tg_id']
+    if TAG_ONLY_RE.match(text) and not extract_urls(text):
+        if await apply_tags_to_current(bot, repo, uid, text):
+            try:
+                await bot.set_message_reaction(
+                    message.chat.id, message.message_id, reaction=[ReactionTypeEmoji(emoji='👌')]
+                )
+            except Exception:
+                pass
+            return
+    await save_text(message, repo, uid)
+
+
+@router.message(MEDIA)
+async def on_media(message: Message, repo: Repo, user: dict) -> None:
+    m = message
+    if m.photo:
+        kind, file_id, name, label = 'photo', m.photo[-1].file_id, None, 'Фото'
+    elif m.animation:
+        kind, file_id, name, label = 'animation', m.animation.file_id, m.animation.file_name, 'Анимация'
+    elif m.document:
+        kind, file_id, name, label = 'document', m.document.file_id, m.document.file_name, 'Файл'
+    elif m.video:
+        kind, file_id, name, label = 'video', m.video.file_id, m.video.file_name, 'Видео'
+    elif m.video_note:
+        kind, file_id, name, label = 'video_note', m.video_note.file_id, None, 'Кружок'
+    elif m.voice:
+        kind, file_id, name, label = 'voice', m.voice.file_id, None, f'Голосовое {m.voice.duration} с'
+    else:
+        kind, file_id, name, label = 'audio', m.audio.file_id, m.audio.file_name, (m.audio.title or 'Аудио')
+
+    caption = m.caption or ''
+    title = trunc(caption.splitlines()[0], 120) if caption.strip() else (name or label)
+    iid = repo.add_item(
+        kind=kind,
+        title=title,
+        note=caption,
+        file_id=file_id,
+        file_name=name,
+        added_by=user['tg_id'],
+    )
+    repo.add_tags(iid, hashtags(caption))
+    await message.reply(f'✅ Сохранил #{iid}')

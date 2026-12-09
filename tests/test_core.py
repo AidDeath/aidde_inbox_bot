@@ -1,0 +1,84 @@
+import asyncio
+
+import pytest
+
+from inboxbot.db import connect
+from inboxbot.fetch import UnsafeURL, extract_urls, fetch_preview, normalize_url, parse_html
+from inboxbot.repo import Repo, now
+from inboxbot.ui import PAGE_LIMIT, esc, paginate, parse_duration
+
+
+@pytest.fixture
+def repo(tmp_path):
+    r = Repo(connect(tmp_path / 'test.db'))
+    r.add_user(1, 'vanya', 'Ваня')
+    return r
+
+
+def test_normalize_strips_tracking_and_trailing_slash():
+    assert normalize_url('HTTPS://Example.com/Path/?utm_source=x&b=2&a=1#frag') == 'https://example.com/Path?a=1&b=2'
+
+
+def test_extract_urls_trims_trailing_punctuation():
+    assert extract_urls('смотри https://a.ru/x). и ещё') == ['https://a.ru/x']
+
+
+def test_search_finds_prefix_and_ignores_unrelated(repo):
+    repo.add_item(kind='note', title='Nginx reverse proxy', note='tuning buffers', added_by=1)
+    assert repo.search_ids('nginx prox')
+    assert repo.search_ids('kubernetes') == []
+
+
+def test_archive_removes_from_inbox_list(repo):
+    iid = repo.add_item(kind='note', title='a', note='a', added_by=1)
+    assert repo.list_ids('inbox', '', 1) == [iid]
+    repo.update_item(iid, status='archived', archived_at=now(), archived_by=1)
+    assert repo.list_ids('inbox', '', 1) == []
+    assert repo.list_ids('archive', '', 1) == [iid]
+
+
+def test_read_mark_is_per_user(repo):
+    repo.add_user(2, 'petya', 'Петя')
+    iid = repo.add_item(kind='note', title='a', note='a', added_by=1)
+    repo.set_read(iid, 1, True)
+    assert repo.list_ids('inbox', '', 1) == []
+    assert repo.list_ids('inbox', '', 2) == [iid]
+
+
+def test_tags_add_and_filter(repo):
+    iid = repo.add_item(kind='note', title='a', note='a', added_by=1)
+    repo.add_tags(iid, ['sqlite', 'work'])
+    repo.remove_tags(iid, ['work'])
+    assert repo.item_tags(iid) == ['sqlite']
+    assert repo.list_ids('tag', 'sqlite', 1) == [iid]
+
+
+def test_unsafe_hosts_are_refused():
+    with pytest.raises(UnsafeURL):
+        asyncio.run(fetch_preview('http://127.0.0.1:8080/'))
+    with pytest.raises(UnsafeURL):
+        asyncio.run(fetch_preview('file:///etc/passwd'))
+
+
+def test_parse_html_prefers_og_and_article():
+    html = b"""<html><head><title>T</title><meta property="og:title" content="OG title">
+    <meta name="description" content="desc"></head><body><nav>menu</nav>
+    <article><p>Hello world</p><script>x=1</script></article></body></html>"""
+    p = parse_html('https://e.com/a', html)
+    assert p.title == 'OG title'
+    assert p.description == 'desc'
+    assert 'Hello world' in p.content
+    assert 'menu' not in p.content and 'x=1' not in p.content
+
+
+def test_paginate_keeps_pages_within_limit():
+    text = '\n'.join(f'строка {i} & <b> ' * 20 for i in range(400))
+    pages = paginate(text)
+    assert len(pages) > 1
+    assert all(len(esc(p)) <= PAGE_LIMIT for p in pages)
+
+
+def test_parse_duration():
+    assert parse_duration('3d') == 3 * 86400
+    assert parse_duration('2ч') == 7200
+    assert parse_duration('soon') is None

@@ -1,0 +1,64 @@
+import asyncio
+import logging
+
+from aiogram import Bot, Dispatcher
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
+from aiogram.types import BotCommand
+
+from .access import AccessMiddleware
+from .config import Settings
+from .db import connect
+from .handlers import routers
+from .jobs import run_jobs
+from .repo import Repo
+
+COMMANDS = [
+    BotCommand(command='inbox', description='Непрочитанное'),
+    BotCommand(command='all', description='Всё'),
+    BotCommand(command='star', description='Избранное'),
+    BotCommand(command='archive', description='Архив'),
+    BotCommand(command='s', description='Поиск: /s запрос'),
+    BotCommand(command='tag', description='Открыть тег'),
+    BotCommand(command='tags', description='Список тегов'),
+    BotCommand(command='read', description='Читать текст статьи'),
+    BotCommand(command='later', description='Напомнить: /later 3d'),
+    BotCommand(command='stats', description='Статистика'),
+    BotCommand(command='export', description='Экспорт в zip'),
+    BotCommand(command='members', description='Участники'),
+    BotCommand(command='help', description='Справка'),
+]
+
+
+async def run() -> None:
+    cfg = Settings()
+    logging.basicConfig(
+        level=cfg.log_level,
+        format='%(asctime)s %(levelname)s %(name)s: %(message)s',
+    )
+    repo = Repo(connect(cfg.db_path))
+    if cfg.owner_id:
+        repo.ensure_owner(cfg.owner_id)
+
+    bot = Bot(cfg.bot_token.get_secret_value(), default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    me = await bot.get_me()
+
+    dp = Dispatcher(repo=repo, cfg=cfg, bot_username=me.username)
+    middleware = AccessMiddleware(repo)
+    dp.message.middleware(middleware)
+    dp.callback_query.middleware(middleware)
+    dp.inline_query.middleware(middleware)
+    dp.include_routers(*routers)
+
+    await bot.set_my_commands(COMMANDS)
+    job = asyncio.create_task(run_jobs(bot, repo, cfg))
+    logging.getLogger(__name__).info('started as @%s, owner=%s', me.username, cfg.owner_id or 'not set')
+    try:
+        await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+    finally:
+        job.cancel()
+        await bot.session.close()
+
+
+def main() -> None:
+    asyncio.run(run())
