@@ -277,7 +277,15 @@ function MediaFile({ id, n, kind, name }) {
     return html`<video class="preview" src=${src} controls playsinline />`;
   }
   if (['voice', 'audio'].includes(kind)) return html`<audio class="preview" src=${src} controls />`;
-  return html`<a class="btn" href=${src} download=${name || 'file'}>📎 ${name || 'Скачать'}</a>`;
+  const send = async () => {
+    try {
+      await api(`/api/items/${id}/send?n=${n}`, { method: 'POST' });
+      notify('Файл отправлен в чат с ботом');
+    } catch (e) {
+      notify(e.message);
+    }
+  };
+  return html`<button class="btn" onClick=${send}>📎 Отправить в чат${name ? `: ${name}` : ''}</button>`;
 }
 
 function FilePreview({ item }) {

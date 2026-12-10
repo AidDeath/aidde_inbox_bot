@@ -274,6 +274,29 @@ async def item_file(request: web.Request) -> web.Response:
     )
 
 
+async def send_file_to_chat(request: web.Request) -> web.Response:
+    repo: Repo = request.app[REPO]
+    bot = request.app[BOT]
+    user = request[USER]
+    item = _item_or_404(request)
+    if item is None:
+        return err(404, 'запись не найдена')
+    if bot is None:
+        return err(503, 'отправка недоступна')
+    try:
+        index = int(request.query.get('n', '0'))
+    except ValueError:
+        return err(400, 'n должно быть числом')
+    file = _file_of(repo, item, index)
+    if file is None:
+        return err(404, 'файла нет')
+    try:
+        await getattr(bot, f"send_{file['kind']}")(user['tg_id'], file['file_id'])
+    except Exception:
+        return err(502, 'Telegram не смог отправить файл')
+    return web.Response(status=204)
+
+
 async def meta(request: web.Request) -> web.Response:
     repo: Repo = request.app[REPO]
     rules = request.app[RULES]
@@ -387,3 +410,4 @@ def register(app: web.Application) -> None:
     app.router.add_patch(r'/api/items/{id:\d+}', patch_item)
     app.router.add_delete(r'/api/items/{id:\d+}', delete_item)
     app.router.add_get(r'/api/items/{id:\d+}/file', item_file)
+    app.router.add_post(r'/api/items/{id:\d+}/send', send_file_to_chat)

@@ -71,7 +71,6 @@ main { padding: 8px; }
   color: var(--text);
 }
 
-.card.read { opacity: 0.6; }
 .card-body { min-width: 0; flex: 1; }
 .title { font-weight: 600; overflow-wrap: anywhere; }
 .meta, small, .desc { color: var(--hint); font-size: 13px; }

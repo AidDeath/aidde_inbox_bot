@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import re
+import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -26,6 +27,64 @@ MEDIA = F.photo | F.document | F.video | F.voice | F.audio | F.video_note | F.an
 ALBUM_WAIT = 1.5
 albums: dict[str, list[Message]] = {}
 album_timers: dict[str, asyncio.Task] = {}
+
+# Телеграм при пересылке с комментарием отправляет комментарий ПЕРВЫМ, а пересланные
+# сообщения следом. Поэтому хэштег не применяется к текущей карточке сразу: он ждёт
+# новые пересланные записи, а если их нет — через пару секунд относится к карточке.
+PENDING_TTL = 30
+PENDING_DELAY = 2.5
+pending: dict[int, dict] = {}
+
+
+def set_pending(uid: int, category: str) -> None:
+    pending[uid] = {'category': category, 'until': time.monotonic() + PENDING_TTL, 'used': False}
+
+
+def take_pending(uid: int) -> str | None:
+    entry = pending.get(uid)
+    if not entry or entry['until'] < time.monotonic():
+        pending.pop(uid, None)
+        return None
+    entry['used'] = True
+    return entry['category']
+
+
+def pending_unused(uid: int) -> dict | None:
+    entry = pending.get(uid)
+    if not entry or entry['used'] or entry['until'] < time.monotonic():
+        return None
+    return entry
+
+
+def apply_pending_category(repo: Repo, uid: int, iid: int) -> None:
+    category = take_pending(uid)
+    if category:
+        repo.set_category(iid, category, 'hashtag')
+
+
+def is_forward(message: Message) -> bool:
+    return bool(
+        getattr(message, 'forward_origin', None)
+        or getattr(message, 'forward_from', None)
+        or getattr(message, 'forward_from_chat', None)
+        or getattr(message, 'forward_sender_name', None)
+    )
+
+
+async def apply_pending_later(bot: Bot, repo: Repo, rules, uid: int, category: str) -> None:
+    await asyncio.sleep(PENDING_DELAY)
+    if pending_unused(uid) is None:
+        return
+    pending.pop(uid, None)
+    view = repo.get_view(uid)
+    if not view:
+        return
+    ids = repo.list_ids(view['mode'], view['arg'], uid)
+    if not ids:
+        return
+    iid = ids[min(max(view['pos'], 0), len(ids) - 1)]
+    repo.set_category(iid, category, 'hashtag')
+    await refresh_stored(bot, repo, uid, rules)
 
 
 async def apply_hashtags_to_current(bot: Bot, repo: Repo, rules, uid: int, text: str) -> list[str]:
@@ -105,6 +164,8 @@ async def save_text(message: Message, repo: Repo, rules, cfg: Settings, uid: int
         )
         return
     auto_remind(repo, cfg, item['id'], text, uid)
+    if is_forward(message):
+        apply_pending_category(repo, uid, item['id'])
     if item['kind'] == 'link':
         reply = await message.reply(f"✅ Сохранил #{item['id']}")
         spawn(_enrich_and_report(repo, rules, item['id'], reply))
@@ -135,11 +196,29 @@ async def on_text(message: Message, bot: Bot, repo: Repo, rules, cfg: Settings, 
         await apply_edit(message, bot, repo, rules, cfg, uid, view['edit_item'], text)
         return
     if HASHTAG_ONLY_RE.match(text):
-        unknown = await apply_hashtags_to_current(bot, repo, rules, uid, text)
+        tokens = text.split()
+        if any(token[0] in '-−' for token in tokens):
+            unknown = await apply_hashtags_to_current(bot, repo, rules, uid, text)
+            if unknown:
+                names = ', '.join('#' + n for n in unknown)
+                await message.reply(f'Нет такой категории: {names}. Список: /cats')
+            return
+        category = None
+        unknown = []
+        for token in tokens:
+            name = token.lstrip('-−#')
+            found = hashtag_category(rules, name)
+            if found is None:
+                unknown.append(name)
+            else:
+                category = found
         if unknown:
             names = ', '.join('#' + n for n in unknown)
             await message.reply(f'Нет такой категории: {names}. Список: /cats')
-        else:
+            return
+        if category:
+            set_pending(uid, category)
+            spawn(apply_pending_later(bot, repo, rules, uid, category))
             try:
                 await bot.set_message_reaction(
                     message.chat.id, message.message_id, reaction=[ReactionTypeEmoji(emoji='👌')]
@@ -178,6 +257,8 @@ async def flush_album(group_id: str, bot: Bot, repo: Repo, rules, uid: int) -> N
     iid = repo.add_item(kind='album', title=title, note=caption, added_by=uid)
     repo.add_files(iid, files)
     apply_auto(repo, rules, iid)
+    if any(is_forward(p) for p in parts):
+        apply_pending_category(repo, uid, iid)
     await parts[0].reply(f'✅ Сохранил альбом #{iid} ({len(files)} шт.)')
     spawn(ocr_item(bot, repo, iid))
 
@@ -208,6 +289,8 @@ async def on_media(message: Message, bot: Bot, repo: Repo, rules, cfg: Settings,
         added_by=user['tg_id'],
     )
     apply_auto(repo, rules, iid)
+    if is_forward(message):
+        apply_pending_category(repo, user['tg_id'], iid)
     if caption:
         auto_remind(repo, cfg, iid, caption, user['tg_id'])
     await message.reply(f'✅ Сохранил #{iid}')
