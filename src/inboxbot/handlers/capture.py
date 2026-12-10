@@ -32,22 +32,30 @@ album_timers: dict[str, asyncio.Task] = {}
 # Телеграм при пересылке с комментарием отправляет комментарий ПЕРВЫМ, а пересланные
 # сообщения следом. Поэтому хэштег не применяется к текущей карточке сразу: он ждёт
 # новые пересланные записи, а если их нет — через пару секунд относится к карточке.
-PENDING_TTL = 30
+PENDING_TTL = 20
 PENDING_DELAY = 2.5
 pending: dict[int, dict] = {}
 
 
 def set_pending(uid: int, category: str) -> None:
-    pending[uid] = {'category': category, 'until': time.monotonic() + PENDING_TTL, 'used': False}
+    pending[uid] = {
+        'category': category,
+        'until': time.monotonic() + PENDING_TTL,
+        'used': False,
+        'applied_to': None,
+    }
 
 
-def take_pending(uid: int) -> str | None:
+def claim_pending(uid: int) -> tuple[str | None, int | None]:
+    """Забирает категорию для новой записи. Возвращает её и запись, куда она была применена раньше."""
     entry = pending.get(uid)
     if not entry or entry['until'] < time.monotonic():
         pending.pop(uid, None)
-        return None
+        return None, None
+    previous = entry.get('applied_to')
+    entry['applied_to'] = None
     entry['used'] = True
-    return entry['category']
+    return entry['category'], previous
 
 
 def pending_unused(uid: int) -> dict | None:
@@ -58,9 +66,15 @@ def pending_unused(uid: int) -> dict | None:
 
 
 def apply_pending_category(repo: Repo, uid: int, iid: int) -> None:
-    category = take_pending(uid)
-    if category:
-        repo.set_category(iid, category, 'hashtag')
+    """Ставит категорию новой записи и снимает её с предыдущей, если таймер успел её туда поставить."""
+    category, previous = claim_pending(uid)
+    if not category:
+        return
+    if previous and previous != iid:
+        old = repo.get_item(previous)
+        if old and old['category'] == category and old['category_src'] == 'hashtag':
+            repo.set_category(previous, None, None)
+    repo.set_category(iid, category, 'hashtag')
 
 
 def is_forward(message: Message) -> bool:
@@ -74,9 +88,9 @@ def is_forward(message: Message) -> bool:
 
 async def apply_pending_later(bot: Bot, repo: Repo, rules, uid: int, category: str) -> None:
     await asyncio.sleep(PENDING_DELAY)
-    if pending_unused(uid) is None:
+    entry = pending_unused(uid)
+    if entry is None:
         return
-    pending.pop(uid, None)
     view = repo.get_view(uid)
     if not view:
         return
@@ -84,6 +98,8 @@ async def apply_pending_later(bot: Bot, repo: Repo, rules, uid: int, category: s
     if not ids:
         return
     iid = ids[min(max(view['pos'], 0), len(ids) - 1)]
+    entry['used'] = True
+    entry['applied_to'] = iid
     repo.set_category(iid, category, 'hashtag')
     await refresh_stored(bot, repo, uid, rules)
 
@@ -207,8 +223,7 @@ async def save_text(message: Message, repo: Repo, rules, cfg: Settings, uid: int
         )
         return
     auto_remind(repo, cfg, item['id'], text, uid)
-    if is_forward(message):
-        apply_pending_category(repo, uid, item['id'])
+    apply_pending_category(repo, uid, item['id'])
     if item['kind'] == 'link':
         reply = await message.reply(f"✅ Сохранил #{item['id']}")
         spawn(_enrich_and_report(repo, rules, item['id'], reply))
@@ -303,8 +318,7 @@ async def flush_album(group_id: str, bot: Bot, repo: Repo, rules, uid: int) -> N
     iid = repo.add_item(kind='album', title=title, note=caption, added_by=uid)
     repo.add_files(iid, files)
     apply_auto(repo, rules, iid)
-    if any(is_forward(p) for p in parts):
-        apply_pending_category(repo, uid, iid)
+    apply_pending_category(repo, uid, iid)
     await parts[0].reply(f'✅ Сохранил альбом #{iid} ({len(files)} шт.)')
     spawn(ocr_item(bot, repo, iid))
 
@@ -335,8 +349,7 @@ async def on_media(message: Message, bot: Bot, repo: Repo, rules, cfg: Settings,
         added_by=user['tg_id'],
     )
     apply_auto(repo, rules, iid)
-    if is_forward(message):
-        apply_pending_category(repo, user['tg_id'], iid)
+    apply_pending_category(repo, user['tg_id'], iid)
     if caption:
         auto_remind(repo, cfg, iid, caption, user['tg_id'])
     await message.reply(f'✅ Сохранил #{iid}')

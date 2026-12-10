@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
+from inboxbot.classify import load_rules
 from inboxbot.db import connect
 from inboxbot.handlers import capture
 from inboxbot.repo import Repo
@@ -15,9 +16,13 @@ from test_web import TOKEN, init_data
 class FakeBot:
     def __init__(self):
         self.sent = []
+        self.edited = []
 
     async def send_document(self, chat_id, file_id):
         self.sent.append((chat_id, file_id))
+
+    async def edit_message_text(self, **kwargs):
+        self.edited.append(kwargs)
 
 
 @pytest.fixture
@@ -54,11 +59,46 @@ def test_pending_expires(repo):
     assert repo.get_item(iid)['category'] is None
 
 
-def test_pending_is_marked_used(repo):
+def test_claim_marks_used_and_returns_previous(repo):
     capture.set_pending(1, 'Авто')
-    assert capture.pending_unused(1) is not None
-    capture.take_pending(1)
+    category, previous = capture.claim_pending(1)
+    assert category == 'Авто' and previous is None
     assert capture.pending_unused(1) is None
+    # Повторный новый элемент в том же окне тоже получает категорию.
+    assert capture.claim_pending(1)[0] == 'Авто'
+
+
+def test_category_moves_from_previous_card_to_new_item(repo):
+    capture.set_pending(1, 'Секреты')
+    old = repo.add_item(kind='note', title='old', note='old', added_by=1)
+    # Таймер успел поставить категорию предыдущей карточке.
+    capture.pending[1]['used'] = True
+    capture.pending[1]['applied_to'] = old
+    repo.set_category(old, 'Секреты', 'hashtag')
+
+    new = repo.add_item(kind='photo', title='photo', file_id='p1', added_by=1)
+    capture.apply_pending_category(repo, 1, new)
+
+    assert repo.get_item(new)['category'] == 'Секреты'
+    assert repo.get_item(old)['category'] is None
+
+
+def test_race_when_delayed_apply_runs_first(repo, monkeypatch):
+    monkeypatch.setattr(capture, 'PENDING_DELAY', 0)
+    old = repo.add_item(kind='note', title='old', note='old', added_by=1)
+    repo.set_view(1, 'all', '', 0, 100, 5)
+
+    async def scenario():
+        capture.set_pending(1, 'Секреты')
+        await capture.apply_pending_later(FakeBot(), repo, load_rules(), 1, 'Секреты')
+        assert repo.get_item(old)['category'] == 'Секреты'
+
+        photo = repo.add_item(kind='photo', title='photo', file_id='p1', added_by=1)
+        capture.apply_pending_category(repo, 1, photo)
+        assert repo.get_item(photo)['category'] == 'Секреты'
+        assert repo.get_item(old)['category'] is None
+
+    asyncio.run(scenario())
 
 
 def test_is_forward_detects_origin():
