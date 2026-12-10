@@ -349,7 +349,7 @@ function ItemView({ id, meta, reload }) {
         <button class=${item.remind_at ? 'on' : ''} title="Напоминание" aria-label="Напоминание"
           onClick=${() => setRemindOpen(v => !v)}>⏰</button>
         <button title=${item.archived ? 'Вернуть из архива' : 'В архив'} aria-label="Архив"
-          onClick=${() => patch({ archived: !item.archived })}>${item.archived ? '↩' : '🗄'}</button>
+          onClick=${() => patch({ archived: !item.archived })}>${item.archived ? '🗄↩' : '🗄'}</button>
         ${item.can_delete ? html`<button class="danger" title="Удалить" aria-label="Удалить" onClick=${remove}>🗑</button>` : null}
       </div>
 

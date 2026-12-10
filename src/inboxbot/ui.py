@@ -155,7 +155,7 @@ def card_kb(item: dict, read: bool) -> InlineKeyboardMarkup:
             Btn(text='★' if item['starred'] else '☆', callback_data=f'c:s:{iid}'),
             Btn(text='↺' if read else '✓', callback_data=f'c:r:{iid}'),
             Btn(text='⏰✕' if item['remind_at'] else '⏰', callback_data=f'c:l:{iid}'),
-            Btn(text='↩' if item['status'] == 'archived' else '🗄', callback_data=f'c:a:{iid}'),
+            Btn(text='🗄↩' if item['status'] == 'archived' else '🗄', callback_data=f'c:a:{iid}'),
         ]
     )
     rows.append(
