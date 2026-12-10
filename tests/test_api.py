@@ -292,4 +292,4 @@ def test_link_first_message_shows_url_in_note_text():
 
     inside = dict(base, url='https://example.com/b', note='Смотри https://example.com/b')
     text = card_text(inside, False, 'Ваня', '📥 Входящие')
-    assert 'https://example.com/b' not in text and 'Смотри' in text
+    assert 'https://example.com/b' in text and 'Смотри' in text

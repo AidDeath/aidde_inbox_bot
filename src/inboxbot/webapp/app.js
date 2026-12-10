@@ -345,10 +345,7 @@ function ItemView({ id, meta, reload }) {
   if (!item) return html`<div class="notice">Загрузка…</div>`;
 
   const hidden = Boolean(item.locked && !item.unlocked);
-  const rawFirst = (item.note || '').trim().split('\n')[0];
-  const noteText = item.kind === 'link' && !rawFirst.startsWith('http')
-    ? (item.note || '').replace(/https?:\/\/\S+/g, '').trim()
-    : item.note;
+  const noteText = item.note;
   const unlock = async () => {
     try {
       setItem(await api(`/api/items/${id}/unlock`, { method: 'POST', body: { pin } }));
