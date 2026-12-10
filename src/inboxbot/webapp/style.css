@@ -202,3 +202,25 @@ h2 { font-size: 16px; margin: 18px 0 8px; }
 @media (min-width: 720px) {
   .chips-row { flex-wrap: wrap; overflow-x: visible; }
 }
+
+/* Нативные select и поле даты должны следовать теме Telegram, иначе в тёмной
+   теме получается белый список и невидимый выбранный пункт. */
+:root[data-theme='dark'] { color-scheme: dark; }
+:root[data-theme='light'] { color-scheme: light; }
+
+select, option {
+  background-color: var(--secondary);
+  color: var(--text);
+}
+option:checked {
+  background-color: var(--button);
+  color: var(--button-text);
+}
+
+input[type='datetime-local'] {
+  color: var(--text);
+  background-color: var(--secondary);
+}
+:root[data-theme='dark'] input[type='datetime-local']::-webkit-calendar-picker-indicator {
+  filter: invert(1);
+}

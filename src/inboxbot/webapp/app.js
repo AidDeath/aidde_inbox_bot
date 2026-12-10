@@ -401,11 +401,17 @@ function App() {
 
   useEffect(() => {
     if (!tg) return;
+    const applyTheme = () => {
+      document.documentElement.dataset.theme = tg.colorScheme || 'light';
+      for (const [key, value] of Object.entries(tg.themeParams || {})) {
+        document.documentElement.style.setProperty(`--tg-${key.replace(/_/g, '-')}`, value);
+      }
+    };
     tg.ready();
     tg.expand();
-    for (const [key, value] of Object.entries(tg.themeParams || {})) {
-      document.documentElement.style.setProperty(`--tg-${key.replace(/_/g, '-')}`, value);
-    }
+    applyTheme();
+    tg.onEvent?.('themeChanged', applyTheme);
+    return () => tg.offEvent?.('themeChanged', applyTheme);
   }, []);
 
   useEffect(() => {
