@@ -68,8 +68,8 @@
 ### 2. Код и зависимости
 
 ```sh
-git clone <адрес-репозитория> inbox-bot
-cd inbox-bot
+git clone https://github.com/AidDeath/tg_polka_bot.git polka
+cd polka
 ./deploy/install.sh
 ```
 
