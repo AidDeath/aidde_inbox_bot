@@ -73,6 +73,21 @@ function Thumb({ id, n = 0 }) {
   return src ? html`<img class="thumb" src=${src} alt="" />` : html`<div class="thumb"></div>`;
 }
 
+const LINK_SPLIT = /(https?:\/\/[^\s<>"']+)/g;
+
+function Linkified({ text }) {
+  const parts = String(text || '').split(LINK_SPLIT);
+  return html`${parts.map((part, i) => part.startsWith('http')
+    ? html`<a key=${i} href=${part} target="_blank" rel="noopener"
+        onClick=${e => {
+          if (inTelegram && tg?.openLink) {
+            e.preventDefault();
+            tg.openLink(part);
+          }
+        }}>${part}</a>`
+    : part)}`;
+}
+
 function Card({ item, selecting, checked, onToggle }) {
   const badges = [
     item.starred && '★',
@@ -303,7 +318,7 @@ function FilePreview({ item }) {
 }
 
 function Reader({ text }) {
-  return html`<div class="reader">${text.split('\n').filter(Boolean).map(p => html`<p>${p}</p>`)}</div>`;
+  return html`<div class="reader">${text.split('\n').filter(Boolean).map(p => html`<p><${Linkified} text=${p} /></p>`)}</div>`;
 }
 
 function ItemView({ id, meta, reload }) {
@@ -445,7 +460,8 @@ function ItemView({ id, meta, reload }) {
           : null}
       </label>
 
-      ${!hidden && item.description ? html`<p class="desc">${item.description}</p>` : null}
+      ${!hidden && item.description
+        ? html`<p class="desc"><${Linkified} text=${item.description} /></p>` : null}
 
       ${!hidden && item.has_file ? html`<${FilePreview} item=${item} />` : null}
 
@@ -461,7 +477,8 @@ function ItemView({ id, meta, reload }) {
           <button onClick=${() => { setDraft(item.note || item.title || ''); setEditing(true); }}>✏️ Изменить текст</button>
         </div>`}
 
-      ${!hidden && !editing && noteText ? html`<div class="note">${noteText}</div>` : null}
+      ${!hidden && !editing && noteText
+        ? html`<div class="note"><${Linkified} text=${noteText} /></div>` : null}
       ${!hidden && item.content ? html`<${Reader} text=${item.content} />` : null}
     </main>`;
 }
