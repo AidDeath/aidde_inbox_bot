@@ -147,9 +147,9 @@ def card_kb(item: dict, read: bool) -> InlineKeyboardMarkup:
     rows.append(
         [
             Btn(text='★' if item['starred'] else '☆', callback_data=f'c:s:{iid}'),
-            Btn(text='↺ Непрочитано' if read else '✓ Прочитал', callback_data=f'c:r:{iid}'),
-            Btn(text='⏰ снять' if item['remind_at'] else '⏰ 3д', callback_data=f'c:l:{iid}'),
-            Btn(text='↩ Вернуть' if item['status'] == 'archived' else '🗄 В архив', callback_data=f'c:a:{iid}'),
+            Btn(text='↺' if read else '✓', callback_data=f'c:r:{iid}'),
+            Btn(text='⏰✕' if item['remind_at'] else '⏰', callback_data=f'c:l:{iid}'),
+            Btn(text='↩' if item['status'] == 'archived' else '🗄', callback_data=f'c:a:{iid}'),
         ]
     )
     rows.append(

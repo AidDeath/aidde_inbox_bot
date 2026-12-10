@@ -178,3 +178,13 @@ h2 { font-size: 16px; margin: 18px 0 8px; }
   padding: 6px 0;
   border-bottom: 1px solid var(--secondary);
 }
+
+.actions.icons { gap: 8px; overflow: visible; }
+.actions.icons button {
+  flex: 1 1 0;
+  min-width: 44px;
+  padding: 10px 0;
+  font-size: 18px;
+  line-height: 1;
+  text-align: center;
+}

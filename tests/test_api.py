@@ -204,3 +204,16 @@ def test_card_text_hides_secret_content():
     item['category'] = 'Пометки'
     text = card_text(item, False, 'Ваня', '📥 Входящие')
     assert 'hunter2' in text
+
+
+def test_bot_card_buttons_are_icons_only():
+    from inboxbot.ui import card_kb
+
+    item = {
+        'id': 1, 'kind': 'note', 'title': 'x', 'url': None, 'file_id': None,
+        'starred': 0, 'status': 'inbox', 'remind_at': None, 'content': '',
+    }
+    kb = card_kb(item, read=False)
+    labels = [b.text for row in kb.inline_keyboard for b in row]
+    assert labels, 'кнопки не отрисованы'
+    assert all(len(b) <= 3 for b in labels), labels

@@ -331,12 +331,16 @@ function ItemView({ id, meta, reload }) {
       <div class="meta">${item.domain || item.kind} · ${item.added_by} · ${ago(item.created_at)} назад</div>
       ${item.url ? html`<a class="btn" href=${item.url} target="_blank" rel="noopener">🔗 Открыть оригинал</a>` : null}
 
-      <div class="actions">
-        <button onClick=${() => patch({ starred: !item.starred })}>${item.starred ? '★ Снять' : '☆ Звезда'}</button>
-        <button onClick=${() => patch({ read: !item.read })}>${item.read ? '↺ Не прочитано' : '✓ Прочитал'}</button>
-        <button onClick=${() => patch({ archived: !item.archived })}>${item.archived ? '↩ Вернуть' : '🗄 В архив'}</button>
-        <button onClick=${() => patch({ remind_in_days: item.remind_at ? null : 3 })}>${item.remind_at ? '⏰ Снять' : '⏰ 3д'}</button>
-        ${item.can_delete ? html`<button class="danger" onClick=${remove}>🗑 Удалить</button>` : null}
+      <div class="actions icons">
+        <button class=${item.starred ? 'on' : ''} title="Звезда" aria-label="Звезда"
+          onClick=${() => patch({ starred: !item.starred })}>${item.starred ? '★' : '☆'}</button>
+        <button class=${item.read ? 'on' : ''} title=${item.read ? 'Прочитано' : 'Не прочитано'} aria-label="Прочитано"
+          onClick=${() => patch({ read: !item.read })}>${item.read ? '✓' : '👁'}</button>
+        <button title="Напоминание на 3 дня" aria-label="Напоминание"
+          onClick=${() => patch({ remind_in_days: item.remind_at ? null : 3 })}>${item.remind_at ? '⏰✕' : '⏰'}</button>
+        <button title=${item.archived ? 'Вернуть из архива' : 'В архив'} aria-label="Архив"
+          onClick=${() => patch({ archived: !item.archived })}>${item.archived ? '↩' : '🗄'}</button>
+        ${item.can_delete ? html`<button class="danger" title="Удалить" aria-label="Удалить" onClick=${remove}>🗑</button>` : null}
       </div>
 
       <label class="field">Категория
