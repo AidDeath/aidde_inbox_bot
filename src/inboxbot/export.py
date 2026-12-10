@@ -9,6 +9,7 @@ from typing import Any
 
 from aiogram import Bot
 
+from . import storage
 from .repo import Repo
 
 log = logging.getLogger(__name__)
@@ -81,6 +82,15 @@ async def export_parts(repo: Repo, bot: Bot, stats: dict[str, int]) -> AsyncIter
         files = repo.list_files(item['id']) if item['kind'] == 'album' else []
         if item['file_id']:
             files = [{'kind': item['kind'], 'file_id': item['file_id'], 'file_name': item['file_name']}]
+        if item.get('storage_path'):
+            files = [
+                {
+                    'kind': item['kind'],
+                    'file_id': None,
+                    'file_name': item['file_name'],
+                    'storage_path': item['storage_path'],
+                }
+            ]
         if item.get('password_hash'):
             files = []
         paths: list[str] = []
@@ -88,7 +98,10 @@ async def export_parts(repo: Repo, bot: Bot, stats: dict[str, int]) -> AsyncIter
             ext = EXTENSIONS.get(f['kind'], '')
             name = _safe_name(f['file_name'] or f'{f["kind"]}-{pos + 1}{ext}')
             path = f'files/{item["id"]:05d}/{pos + 1:02d}-{name}'
-            data = await download(bot, f["file_id"])
+            if f.get('storage_path'):
+                data = storage.read(f['storage_path'])
+            else:
+                data = await download(bot, f["file_id"])
             if data is None:
                 stats['missing'] += 1
                 continue

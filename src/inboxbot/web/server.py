@@ -16,7 +16,7 @@ from .ratelimit import RateLimiter
 log = logging.getLogger(__name__)
 
 WEBAPP_DIR = Path(__file__).resolve().parent.parent / 'webapp'
-MAX_BODY = 64 * 1024
+MAX_BODY = 21 * 1024 * 1024  # загрузка файлов до 20 МБ плюс запас на multipart
 REQUESTS_PER_MINUTE = 120
 PUBLIC_PATHS = {'/api/health', '/api/info'}
 COOKIE_NAME = 'inbox_session'

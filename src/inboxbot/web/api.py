@@ -7,8 +7,10 @@ from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from aiogram.exceptions import TelegramBadRequest
+from aiogram.types import FSInputFile
 from aiohttp import web
 
+from .. import storage
 from ..classify import apply_auto
 from ..items import create_text_item, fetch_link, spawn
 from ..locks import hash_password, is_valid_pin, verify_password
@@ -72,7 +74,7 @@ def brief(repo: Repo, item: dict[str, Any], uid: int) -> dict[str, Any]:
         'read': repo.is_read(item['id'], uid),
         'category': item['category'],
         'category_source': item['category_src'],
-        'has_file': bool(item['file_id']) or item['kind'] == 'album',
+        'has_file': bool(item['file_id']) or item['kind'] == 'album' or bool(item['storage_path']),
         'preview_kind': _preview_kind(repo, item),
         'files_count': len(repo.list_files(item['id'])) if item['kind'] == 'album' else 0,
         'has_text': bool(item['content']),
@@ -241,6 +243,7 @@ async def delete_item(request: web.Request) -> web.Response:
         return err(404, 'запись не найдена')
     if item['added_by'] != user['tg_id'] and user['role'] != 'owner':
         return err(403, 'удалить может автор или владелец')
+    storage.delete(item['storage_path'])
     repo.delete_item(item['id'])
     return web.Response(status=204)
 
@@ -249,8 +252,13 @@ def _file_of(repo: Repo, item: dict[str, Any], index: int) -> dict[str, Any] | N
     if item['kind'] == 'album':
         files = repo.list_files(item['id'])
         return files[index] if 0 <= index < len(files) else None
-    if index == 0 and item['file_id']:
-        return {'kind': item['kind'], 'file_id': item['file_id'], 'file_name': item['file_name']}
+    if index == 0 and (item['file_id'] or item['storage_path']):
+        return {
+            'kind': item['kind'],
+            'file_id': item['file_id'],
+            'file_name': item['file_name'],
+            'storage_path': item['storage_path'],
+        }
     return None
 
 
@@ -266,6 +274,14 @@ async def item_file(request: web.Request) -> web.Response:
     file = _file_of(repo, item, index)
     if file is None:
         return err(404, 'файла нет')
+    name = file['file_name'] or f"{file['kind']}-{item['id']}-{index}"
+    ctype = mimetypes.guess_type(name)[0] or FILE_TYPES.get(file['kind'], 'application/octet-stream')
+    if file.get('storage_path'):
+        return web.Response(
+            body=storage.read(file['storage_path']),
+            content_type=ctype,
+            headers={'Content-Disposition': f"inline; filename*=UTF-8''{quote(name)}"},
+        )
     bot = request.app[BOT]
     if bot is None:
         return err(503, 'загрузка файлов недоступна')
@@ -278,8 +294,6 @@ async def item_file(request: web.Request) -> web.Response:
     buf = io.BytesIO()
     await bot.download_file(tg_file.file_path, destination=buf)
 
-    name = file['file_name'] or f"{file['kind']}-{item['id']}-{index}"
-    ctype = mimetypes.guess_type(name)[0] or FILE_TYPES.get(file['kind'], 'application/octet-stream')
     return web.Response(
         body=buf.getvalue(),
         content_type=ctype,
@@ -364,7 +378,14 @@ async def send_file_to_chat(request: web.Request) -> web.Response:
     if file is None:
         return err(404, 'файла нет')
     try:
-        await getattr(bot, f"send_{file['kind']}")(user['tg_id'], file['file_id'])
+        if file.get('storage_path'):
+            document = FSInputFile(storage.path(file['storage_path']), filename=file['file_name'])
+            method = {'photo': 'send_photo', 'video': 'send_video', 'audio': 'send_audio'}.get(
+                file['kind'], 'send_document'
+            )
+            await getattr(bot, method)(user['tg_id'], document)
+        else:
+            await getattr(bot, f"send_{file['kind']}")(user['tg_id'], file['file_id'])
     except Exception:
         return err(502, 'Telegram не смог отправить файл')
     return web.Response(status=204)
@@ -394,6 +415,50 @@ async def meta(request: web.Request) -> web.Response:
             ],
         }
     )
+
+
+def _kind_for(content_type: str, name: str) -> str:
+    if content_type.startswith('image/'):
+        return 'photo'
+    if content_type.startswith('video/'):
+        return 'video'
+    if content_type.startswith('audio/'):
+        return 'audio'
+    return 'document'
+
+
+async def upload_item(request: web.Request) -> web.Response:
+    repo: Repo = request.app[REPO]
+    rules = request.app[RULES]
+    user = request[USER]
+    try:
+        form = await request.post()
+    except Exception:
+        return err(400, 'нужен multipart/form-data')
+    upload = form.get('file')
+    if not isinstance(upload, web.FileField):
+        return err(400, 'в поле file нет файла')
+    data = upload.file.read()
+    if not data:
+        return err(400, 'пустой файл')
+    if len(data) > storage.MAX_UPLOAD:
+        return err(413, 'файл больше 20 МБ')
+    name = storage.safe_name(upload.filename or 'file')
+    rel = storage.save(data, name)
+    caption = str(form.get('text') or '')
+    kind = _kind_for(upload.content_type or '', name)
+    title = trunc(caption.splitlines()[0], 120) if caption.strip() else name
+    iid = repo.add_item(
+        kind=kind,
+        title=title,
+        note=caption,
+        file_name=name,
+        storage_path=rel,
+        added_by=user['tg_id'],
+    )
+    apply_auto(repo, rules, iid)
+    item = repo.get_item(iid)
+    return web.json_response(full(repo, item, user['tg_id'], user['role'] == 'owner'), status=201)
 
 
 async def create_item(request: web.Request) -> web.Response:
@@ -477,6 +542,7 @@ def register(app: web.Application) -> None:
     app.router.add_get('/api/meta', meta)
     app.router.add_get('/api/stats', stats)
     app.router.add_post('/api/items', create_item)
+    app.router.add_post('/api/upload', upload_item)
     app.router.add_post('/api/items/bulk', bulk_items)
     app.router.add_get('/api/items', list_items)
     app.router.add_get(r'/api/items/{id:\d+}', get_item)

@@ -13,6 +13,7 @@ from .db import connect
 from .handlers import routers
 from .jobs import run_jobs
 from .repo import Repo
+from .storage import set_root
 from .transcribe import set_model_dir
 from .web.server import start_api, versioned_url
 
@@ -51,6 +52,7 @@ async def run() -> None:
     rules = load_rules()
     migrate_legacy_tags(repo, rules)
     set_model_dir(cfg.data_dir / 'models')
+    set_root(cfg.data_dir / 'files')
     dp = Dispatcher(repo=repo, cfg=cfg, bot_username=me.username, rules=rules)
     middleware = AccessMiddleware(repo)
     dp.message.middleware(middleware)

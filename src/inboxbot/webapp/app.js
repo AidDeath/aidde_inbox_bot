@@ -1,7 +1,7 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useCallback } from 'preact/hooks';
 import htm from 'htm';
-import { api, fileUrl, tg, inTelegram, notify, confirmAsync } from './api.js';
+import { api, fileUrl, uploadFile, tg, inTelegram, notify, confirmAsync } from './api.js';
 
 const html = htm.bind(h);
 
@@ -197,15 +197,18 @@ function Feed({ meta, reload, view, onView }) {
 
 function NewItem() {
   const [text, setText] = useState('');
+  const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);
   const back = useCallback(() => { location.hash = lastListHash; }, []);
   useBackButton(back);
 
   const save = async () => {
-    if (!text.trim() || busy) return;
+    if ((!text.trim() && !file) || busy) return;
     setBusy(true);
     try {
-      const item = await api('/api/items', { method: 'POST', body: { text } });
+      const item = file
+        ? await uploadFile(file, text.trim())
+        : await api('/api/items', { method: 'POST', body: { text } });
       location.hash = `#/item/${item.id}`;
     } catch (e) {
       notify(e.message);
@@ -217,9 +220,11 @@ function NewItem() {
   return html`
     <main>
       <h1>Новая запись</h1>
-      <textarea rows="8" placeholder="Ссылка или текст" value=${text} onInput=${e => setText(e.target.value)}></textarea>
+      <textarea rows="6" placeholder="Ссылка или текст" value=${text} onInput=${e => setText(e.target.value)}></textarea>
+      <label class="field">${file ? `📎 ${file.name}` : 'Прикрепить файл (до 20 МБ)'
+        }<input type="file" onChange=${e => setFile(e.target.files?.[0] || null)} /></label>
       <div class="actions">
-        <button class="btn" disabled=${busy || !text.trim()} onClick=${save}>Сохранить</button>
+        <button class="btn" disabled=${busy || (!text.trim() && !file)} onClick=${save}>Сохранить</button>
       </div>
     </main>`;
 }

@@ -27,6 +27,25 @@ export async function fileUrl(id, n = 0) {
   return URL.createObjectURL(await res.blob());
 }
 
+export async function uploadFile(file, text) {
+  const form = new FormData();
+  form.append('file', file);
+  if (text) form.append('text', text);
+  const res = await fetch('/api/upload', {
+    method: 'POST',
+    headers: { Authorization: 'tma ' + initData },
+    body: form,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const error = new Error(data.error || `ошибка ${res.status}`);
+    error.status = res.status;
+    error.auth = res.status === 401;
+    throw error;
+  }
+  return data;
+}
+
 export function notify(message) {
   if (inTelegram && tg?.showAlert) tg.showAlert(message);
   else alert(message);

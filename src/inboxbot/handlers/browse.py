@@ -14,6 +14,7 @@ from aiogram.types import (
 )
 
 from ..config import Settings
+from .. import storage
 from ..reminders import parse_reminder
 from ..repo import Repo, now
 from ..ui import (
@@ -237,6 +238,7 @@ async def card_action(cb: CallbackQuery, bot: Bot, repo: Repo, rules, cfg: Setti
         if item['added_by'] != uid and user['role'] != 'owner':
             await cb.answer('Удалить может автор или владелец', show_alert=True)
             return
+        storage.delete(item['storage_path'])
         repo.delete_item(iid)
     elif act == 's' and item:
         repo.update_item(iid, starred=0 if item['starred'] else 1)
