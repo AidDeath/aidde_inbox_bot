@@ -47,7 +47,7 @@ def test_shipped_rules_file_loads():
         'Планы', 'Секреты', 'Медиа', 'Покупки', 'Авто', 'Фильмы', 'Книги', 'Музыка', 'Пометки', 'Напоминания'
     ]
     assert rules.kinds.get('photo') == 'Медиа'
-    assert rules.kinds.get('note') == 'Пометки'
+    assert 'note' not in rules.kinds
 
 
 def test_hashtag_wins_and_is_case_insensitive():
@@ -71,8 +71,8 @@ def test_shipped_domain_and_kind_rules():
     shipped = load_rules()
     shop = {'kind': 'link', 'domain': 'ozon.ru', 'title': 'Кроссовки', 'description': '', 'note': ''}
     assert rule_category(shipped, shop) == ('Покупки', 'rule')
-    note = {'kind': 'note', 'domain': '', 'title': 'Просто мысль', 'description': '', 'note': 'Просто мысль'}
-    assert rule_category(shipped, note) == ('Пометки', 'rule')
+    note = {'kind': 'note', 'domain': '', 'title': 'abc def', 'description': '', 'note': 'abc def'}
+    assert rule_category(shipped, note) is None
 
 
 def test_domain_beats_keyword(rules):
@@ -127,10 +127,23 @@ def test_hashtag_category_is_not_overridden_by_rules(repo):
     assert repo.get_item(iid)['category'] == 'Книги'
 
 
-def test_model_needs_enough_labels(repo, rules):
+def test_note_falls_back_to_pometki_without_labels(repo, rules):
     iid = repo.add_item(kind='note', title='рецепт борща', note='рецепт борща', added_by=1)
     apply_auto(repo, rules, iid)
-    assert repo.get_item(iid)['category'] is None
+    item = repo.get_item(iid)
+    assert (item['category'], item['category_src']) == ('Пометки', 'rule')
+
+
+def test_model_overrides_fallback_when_confident(repo, rules, monkeypatch):
+    monkeypatch.setattr('inboxbot.classify.MIN_TRAIN', 1)
+    monkeypatch.setattr('inboxbot.classify.MIN_CONFIDENCE', 0.0)
+    sample = repo.add_item(kind='note', title='кино трейлер', note='кино трейлер', added_by=1)
+    repo.set_category(sample, 'Фильмы', 'manual')
+
+    iid = repo.add_item(kind='note', title='кино', note='кино', added_by=1)
+    apply_auto(repo, rules, iid)
+    item = repo.get_item(iid)
+    assert item['category'] == 'Фильмы' and item['category_src'] == 'model'
 
 
 def test_category_list_and_counts(repo):

@@ -15,6 +15,7 @@ HASHTAG_POINTS = 5
 DOMAIN_POINTS = 3
 MIN_TRAIN = 5
 MIN_CONFIDENCE = 0.6
+FALLBACK_CATEGORY = 'Пометки'
 LOCKED_SOURCES = ('manual', 'hashtag')
 
 
@@ -140,12 +141,13 @@ def auto_category(rules: Rules, repo: Repo, item: dict[str, Any]) -> tuple[str, 
     if rule:
         return rule
     labeled = repo.labeled_items()
-    if len(labeled) < MIN_TRAIN:
-        return None
-    model = NaiveBayes().fit([(tokens(i), i['category']) for i in labeled])
-    pred = model.predict(tokens(item))
-    if pred and pred[1] >= MIN_CONFIDENCE:
-        return pred[0], 'model'
+    if len(labeled) >= MIN_TRAIN:
+        model = NaiveBayes().fit([(tokens(i), i['category']) for i in labeled])
+        pred = model.predict(tokens(item))
+        if pred and pred[1] >= MIN_CONFIDENCE:
+            return pred[0], 'model'
+    if item.get('kind') == 'note':
+        return FALLBACK_CATEGORY, 'rule'
     return None
 
 
