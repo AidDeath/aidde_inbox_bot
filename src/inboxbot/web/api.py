@@ -270,7 +270,9 @@ async def meta(request: web.Request) -> web.Response:
                 'name': user['name'],
                 'role': user['role'],
             },
-            'categories': [{'name': n, 'n': counts.get(n, 0)} for n in rules.names],
+            'categories': [
+                {'name': c.name, 'n': counts.get(c.name, 0), 'icon': c.icon} for c in rules.categories
+            ],
             'stats': stats,
         }
     )
@@ -346,7 +348,9 @@ async def stats(request: web.Request) -> web.Response:
         for d in (today - timedelta(days=back) for back in range(29, -1, -1))
     ]
     counts = {c['name']: c['n'] for c in repo.category_counts()}
-    data['categories'] = [{'name': n, 'n': counts.get(n, 0)} for n in rules.names]
+    data['categories'] = [
+        {'name': c.name, 'n': counts.get(c.name, 0), 'icon': c.icon} for c in rules.categories
+    ]
     data['reads_week'] = repo.reads_since(now() - 7 * 86400)
     return web.json_response(data)
 

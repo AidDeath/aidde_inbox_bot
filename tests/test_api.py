@@ -241,3 +241,14 @@ def test_miniapp_url_carries_asset_version():
     url = versioned_url('https://example.ts.net')
     assert url.startswith('https://example.ts.net?v=')
     assert '?v=' in versioned_url('https://example.ts.net/?x=1') or '&v=' in versioned_url('https://example.ts.net/?x=1')
+
+
+def test_meta_categories_carry_icons(repo):
+    async def scenario():
+        async with TestClient(TestServer(create_app(repo, TOKEN, rules=load_rules()))) as client:
+            body = await (await client.get('/api/meta', headers=auth(1))).json()
+            by_name = {c['name']: c['icon'] for c in body['categories']}
+            assert by_name['Фильмы'] == '🎬'
+            assert by_name['Секреты'] == '🔒'
+
+    asyncio.run(scenario())

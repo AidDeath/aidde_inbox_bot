@@ -23,6 +23,7 @@ class Category:
     name: str
     domains: list[str] = field(default_factory=list)
     keywords: list[str] = field(default_factory=list)
+    icon: str = ''
 
 
 @dataclass
@@ -34,6 +35,12 @@ class Rules:
     def names(self) -> list[str]:
         return [c.name for c in self.categories]
 
+    def icon(self, name: str) -> str:
+        for cat in self.categories:
+            if cat.name == name:
+                return cat.icon
+        return ''
+
 
 def load_rules(path: Path = RULES_FILE) -> Rules:
     data = tomllib.loads(path.read_text(encoding='utf-8'))
@@ -42,6 +49,7 @@ def load_rules(path: Path = RULES_FILE) -> Rules:
             name,
             [d.lower() for d in spec.get('domains', [])],
             [k.lower() for k in spec.get('keywords', [])],
+            str(spec.get('icon', '')),
         )
         for name, spec in data.get('categories', {}).items()
     ]

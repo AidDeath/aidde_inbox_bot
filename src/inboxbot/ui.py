@@ -89,7 +89,7 @@ def paginate(text: str, limit: int = PAGE_LIMIT) -> list[str]:
     return pages
 
 
-def card_text(item: dict, read: bool, adder: str, head: str, files: int = 0) -> str:
+def card_text(item: dict, read: bool, adder: str, head: str, files: int = 0, icon: str = '') -> str:
     title = item['title'] or '(без названия)'
     lines = [head, '', f"{KIND_ICON.get(item['kind'], '•')} <b>{esc(trunc(title, 200))}</b>"]
 
@@ -118,7 +118,8 @@ def card_text(item: dict, read: bool, adder: str, head: str, files: int = 0) -> 
 
     footer = []
     if item['category']:
-        footer.append(f"📂 {esc(item['category'])}{SOURCE_LABEL.get(item['category_src'], '')}")
+        label = f"{icon} {item['category']}".strip()
+        footer.append(f"{esc(label)}{SOURCE_LABEL.get(item['category_src'], '')}")
     if item['starred']:
         footer.append('⭐')
     if read:
@@ -207,7 +208,7 @@ def edit_prompt(item: dict) -> tuple[str, InlineKeyboardMarkup]:
     return text, InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def card(repo: Repo, uid: int, view: dict) -> tuple[str, InlineKeyboardMarkup | None, int | None]:
+def card(repo: Repo, uid: int, view: dict, rules=None) -> tuple[str, InlineKeyboardMarkup | None, int | None]:
     ids = repo.list_ids(view['mode'], view['arg'], uid)
     head = mode_label(view['mode'], view['arg'])
     if not ids:
@@ -223,6 +224,7 @@ def card(repo: Repo, uid: int, view: dict) -> tuple[str, InlineKeyboardMarkup | 
         repo.user_name(item['added_by']),
         f'{head} · <b>{pos + 1}/{len(ids)}</b>',
         len(repo.list_files(item['id'])) if item['kind'] == 'album' else 0,
+        rules.icon(item['category']) if rules and item['category'] else '',
     )
     return text, card_kb(item, read), item['id']
 
@@ -261,16 +263,16 @@ async def _edit(method, **kwargs) -> None:
             raise
 
 
-async def refresh_message(message, repo: Repo, uid: int) -> None:
-    text, kb, _ = card(repo, uid, repo.get_view(uid))
+async def refresh_message(message, repo: Repo, uid: int, rules=None) -> None:
+    text, kb, _ = card(repo, uid, repo.get_view(uid), rules)
     await _edit(message.edit_text, text=text, reply_markup=kb)
 
 
-async def refresh_stored(bot, repo: Repo, uid: int) -> None:
+async def refresh_stored(bot, repo: Repo, uid: int, rules=None) -> None:
     view = repo.get_view(uid)
     if not view or not view['card_msg_id']:
         return
-    text, kb, _ = card(repo, uid, view)
+    text, kb, _ = card(repo, uid, view, rules)
     await _edit(
         bot.edit_message_text,
         text=text,

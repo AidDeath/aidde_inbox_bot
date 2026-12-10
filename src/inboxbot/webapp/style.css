@@ -188,3 +188,17 @@ h2 { font-size: 16px; margin: 18px 0 8px; }
   line-height: 1;
   text-align: center;
 }
+
+/* На телефоне прокрутка есть, но полоса не рисуется: на десктопе она перекрывала чипы. */
+.tabs, .chips-row, .actions {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  overflow-y: hidden;
+}
+.tabs::-webkit-scrollbar, .chips-row::-webkit-scrollbar, .actions::-webkit-scrollbar {
+  display: none;
+}
+
+@media (min-width: 720px) {
+  .chips-row { flex-wrap: wrap; overflow-x: visible; }
+}

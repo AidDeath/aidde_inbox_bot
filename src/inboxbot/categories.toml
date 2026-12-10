@@ -11,34 +11,43 @@
 # Имена в кавычках: в TOML bare-ключи не могут содержать кириллицу.
 
 [categories."Планы"]
+icon = "🗓"
 keywords = ["план", "цель", "сделать", "проект", "дедлайн", "todo"]
 
 [categories."Секреты"]
+icon = "🔒"
 keywords = ["пароль", "password", "секрет", "логин", "pin-код"]
 
 [categories."Медиа"]
+icon = "🖼"
 domains = ["youtube.com", "youtu.be", "vimeo.com", "rutube.ru", "twitch.tv", "instagram.com", "tiktok.com"]
 
 [categories."Покупки"]
+icon = "🛒"
 domains = ["ozon.ru", "wildberries.ru", "aliexpress.ru", "market.yandex.ru", "amazon.com"]
 keywords = ["купить", "цена", "заказ", "скидк", "доставк"]
 
 [categories."Фильмы"]
+icon = "🎬"
 domains = ["kinopoisk.ru", "imdb.com", "themoviedb.org", "ivi.ru", "okko.tv", "netflix.com"]
 keywords = ["фильм", "сериал", "трейлер"]
 
 [categories."Книги"]
+icon = "📚"
 domains = ["litres.ru", "livelib.ru", "goodreads.com", "bookmate.ru"]
 keywords = ["книг", "роман", "читать"]
 
 [categories."Музыка"]
+icon = "🎵"
 domains = ["music.yandex.ru", "open.spotify.com", "music.apple.com", "soundcloud.com", "bandcamp.com"]
 keywords = ["альбом", "трек", "плейлист", "музык", "песн"]
 
 [categories."Пометки"]
+icon = "📝"
 keywords = ["заметк", "идея", "мысл"]
 
 [categories."Напоминания"]
+icon = "⏰"
 keywords = ["напомни", "напоминани", "не забыть", "не забудь"]
 
 [kinds]

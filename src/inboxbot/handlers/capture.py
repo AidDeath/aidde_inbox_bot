@@ -47,7 +47,7 @@ async def apply_hashtags_to_current(bot: Bot, repo: Repo, rules, uid: int, text:
                 repo.set_category(iid, None, None)
         else:
             repo.set_category(iid, category, 'hashtag')
-    await refresh_stored(bot, repo, uid)
+    await refresh_stored(bot, repo, uid, rules)
     return unknown
 
 
@@ -63,7 +63,7 @@ async def apply_edit(message: Message, bot: Bot, repo: Repo, rules, uid: int, ii
         await message.delete()
     except TelegramBadRequest:
         pass
-    await refresh_stored(bot, repo, uid)
+    await refresh_stored(bot, repo, uid, rules)
 
 
 async def save_text(message: Message, repo: Repo, rules, uid: int) -> None:

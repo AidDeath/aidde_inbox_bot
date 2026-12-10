@@ -166,7 +166,7 @@ function Feed({ meta, reload, view, onView }) {
       <nav class="chips-row">
         ${meta.categories.filter(c => c.n > 0).map(c => html`
           <button class=${view.mode === 'cat' && view.arg === c.name ? 'on' : ''}
-            onClick=${() => onView({ mode: 'cat', arg: c.name })}>📂 ${c.name} ${c.n}</button>`)}
+            onClick=${() => onView({ mode: 'cat', arg: c.name })}>${c.icon || '📂'} ${c.name} ${c.n}</button>`)}
       </nav>
     </header>
     <main class=${selecting && selected.size ? 'has-bulk' : ''}>
@@ -186,7 +186,7 @@ function Feed({ meta, reload, view, onView }) {
         <button onClick=${() => bulk('archive')}>🗄</button>
         <select onChange=${e => { if (e.target.value) bulk('category', e.target.value); e.target.value = ''; }}>
           <option value="">📂…</option>
-          ${meta.categories.map(c => html`<option value=${c.name}>${c.name}</option>`)}
+          ${meta.categories.map(c => html`<option value=${c.name}>${c.icon || ''} ${c.name}</option>`)}
         </select>
         <button onClick=${() => bulk('category', null)}>✕📂</button>
       </footer>` : null}`;
@@ -347,7 +347,7 @@ function ItemView({ id, meta, reload }) {
         <select onChange=${e => patch({ category: e.target.value || null })}>
           <option value="" selected=${!item.category}>— без категории</option>
           ${meta.categories.map(c => html`
-            <option value=${c.name} selected=${item.category === c.name}>${c.name}</option>`)}
+            <option value=${c.name} selected=${item.category === c.name}>${c.icon || ''} ${c.name}</option>`)}
         </select>
         ${item.category_source && item.category_source !== 'manual'
           ? html`<small>определено автоматически: ${item.category_source === 'hashtag' ? 'по хэштегу' : 'по правилам'}</small>`

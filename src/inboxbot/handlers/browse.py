@@ -55,7 +55,7 @@ async def open_view(
         except TelegramBadRequest:
             pass
     repo.set_view(uid, mode, arg, pos, message.chat.id)
-    text, kb, _ = card(repo, uid, repo.get_view(uid))
+    text, kb, _ = card(repo, uid, repo.get_view(uid), rules)
     sent = await message.answer(text, reply_markup=kb)
     repo.set_card_msg(uid, message.chat.id, sent.message_id)
 
@@ -81,20 +81,20 @@ async def cmd_archive(message: Message, bot: Bot, repo: Repo, user: dict) -> Non
 
 
 @router.message(Command('cats'))
-async def cmd_cats(message: Message, repo: Repo) -> None:
+async def cmd_cats(message: Message, repo: Repo, rules) -> None:
     counts = repo.category_counts()
     if not counts:
         await message.answer('Категорий пока нет. Они появятся при захвате или можно выбрать кнопкой 📂.')
         return
-    lines = [f"📂 {c['name']} — {c['n']}" for c in counts]
+    lines = [f"{rules.icon(c['name']) or '📂'} {c['name']} — {c['n']}" for c in counts]
     await message.answer('📂 <b>Категории</b>\n' + '\n'.join(lines) + '\n\nОткрыть: /cat имя')
 
 
 @router.message(Command('cat'))
-async def cmd_cat(message: Message, command: CommandObject, bot: Bot, repo: Repo, user: dict) -> None:
+async def cmd_cat(message: Message, command: CommandObject, bot: Bot, repo: Repo, rules, user: dict) -> None:
     name = (command.args or '').strip()
     if not name:
-        await cmd_cats(message, repo)
+        await cmd_cats(message, repo, rules)
         return
     if not repo.list_ids('cat', name, user['tg_id']):
         await message.answer(f'В категории «{name}» пока пусто. Список: /cats')
@@ -220,7 +220,7 @@ async def card_action(cb: CallbackQuery, bot: Bot, repo: Repo, rules, user: dict
         repo.set_remind(iid, None if item['remind_at'] else now() + REMIND_DEFAULT)
 
     await cb.answer()
-    await refresh_message(cb.message, repo, uid)
+    await refresh_message(cb.message, repo, uid, rules)
 
 
 @router.callback_query(F.data.startswith('o:'))
@@ -264,7 +264,7 @@ async def set_category_cb(cb: CallbackQuery, repo: Repo, rules, user: dict) -> N
     else:
         repo.set_category(iid, rules.names[idx], 'manual')
     await cb.answer()
-    await refresh_message(cb.message, repo, user['tg_id'])
+    await refresh_message(cb.message, repo, user['tg_id'], rules)
 
 
 @router.callback_query(F.data == 'noop')
