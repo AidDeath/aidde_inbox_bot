@@ -82,6 +82,37 @@ class Repo:
         )
         return cur.rowcount == 1
 
+    def create_login_token(self, token_hash: str, uid: int, ttl: int) -> None:
+        t = now()
+        self.c.execute(
+            'INSERT INTO login_tokens (token_hash, user_id, created_at, expires_at) VALUES (?,?,?,?)',
+            (token_hash, uid, t, t + ttl),
+        )
+
+    def consume_login_token(self, token_hash: str) -> int | None:
+        row = self._row('SELECT * FROM login_tokens WHERE token_hash=?', (token_hash,))
+        if row is None or row['used_at'] is not None or row['expires_at'] <= now():
+            return None
+        self.c.execute('UPDATE login_tokens SET used_at=? WHERE token_hash=?', (now(), token_hash))
+        return int(row['user_id'])
+
+    def create_session(self, token_hash: str, uid: int, ttl: int) -> None:
+        t = now()
+        self.c.execute(
+            'INSERT INTO sessions (token_hash, user_id, created_at, expires_at, last_seen) VALUES (?,?,?,?,?)',
+            (token_hash, uid, t, t + ttl, t),
+        )
+
+    def get_session(self, token_hash: str) -> dict[str, Any] | None:
+        row = self._row('SELECT * FROM sessions WHERE token_hash=?', (token_hash,))
+        if row is None or row['expires_at'] <= now():
+            return None
+        self.c.execute('UPDATE sessions SET last_seen=? WHERE token_hash=?', (now(), token_hash))
+        return row
+
+    def delete_session(self, token_hash: str) -> None:
+        self.c.execute('DELETE FROM sessions WHERE token_hash=?', (token_hash,))
+
     def get_meta(self, key: str) -> str | None:
         row = self._row('SELECT value FROM meta WHERE key=?', (key,))
         return row['value'] if row else None

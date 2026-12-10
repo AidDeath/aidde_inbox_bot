@@ -50,7 +50,7 @@ function useHash() {
 function useMeta() {
   const [meta, setMeta] = useState(null);
   const [error, setError] = useState('');
-  const reload = useCallback(() => api('/api/meta').then(setMeta).catch(e => setError(e.message)), []);
+  const reload = useCallback(() => api('/api/meta').then(setMeta).catch(setError), []);
   useEffect(() => { reload(); }, []);
   return { meta, error, reload };
 }
@@ -403,6 +403,22 @@ function ItemView({ id, meta, reload }) {
     </main>`;
 }
 
+function Login() {
+  const [name, setName] = useState('');
+  useEffect(() => {
+    fetch('/api/info')
+      .then(r => r.json())
+      .then(d => setName(d.bot_username || ''))
+      .catch(() => {});
+  }, []);
+  return html`
+    <div class="notice login">
+      <p><b>Нужен вход через Telegram</b></p>
+      <p>Открой бота и отправь <code>/web</code> — он пришлёт ссылку для входа в браузере.</p>
+      ${name ? html`<a class="btn" href=${`https://t.me/${name}?start=web`}>Открыть бота</a>` : null}
+    </div>`;
+}
+
 function App() {
   const hash = useHash();
   const { meta, error, reload } = useMeta();
@@ -436,7 +452,10 @@ function App() {
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   }, [meta]);
 
-  if (error) return html`<div class="notice">${error}<br />Открой приложение из Telegram.</div>`;
+  if (error) {
+    if (error.auth) return html`<${Login} />`;
+    return html`<div class="notice">${error.message}<br />Попробуй перезагрузить страницу.</div>`;
+  }
   if (!meta) return html`<div class="notice">Загрузка…</div>`;
 
   const match = hash.match(/^#\/item\/(\d+)/);

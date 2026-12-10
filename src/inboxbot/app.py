@@ -30,6 +30,7 @@ COMMANDS = [
     BotCommand(command='export', description='Экспорт в zip'),
     BotCommand(command='members', description='Участники'),
     BotCommand(command='app', description='Открыть Mini App'),
+    BotCommand(command='web', description='Вход в браузере'),
     BotCommand(command='help', description='Справка'),
 ]
 
@@ -64,7 +65,15 @@ async def run() -> None:
         )
     job = asyncio.create_task(run_jobs(bot, repo, cfg))
     api = await start_api(
-        repo, cfg.bot_token.get_secret_value(), cfg.api_host, cfg.api_port, bot=bot, rules=rules, tz=cfg.timezone
+        repo,
+        cfg.bot_token.get_secret_value(),
+        cfg.api_host,
+        cfg.api_port,
+        bot=bot,
+        rules=rules,
+        tz=cfg.timezone,
+        bot_username=me.username or '',
+        cookie_secure=cfg.cookie_secure,
     )
     logging.getLogger(__name__).info('started as @%s, owner=%s', me.username, cfg.owner_id or 'not set')
     try:

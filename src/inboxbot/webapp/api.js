@@ -11,7 +11,12 @@ export async function api(path, { method = 'GET', body } = {}) {
   });
   if (res.status === 204) return null;
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `ошибка ${res.status}`);
+  if (!res.ok) {
+    const error = new Error(data.error || `ошибка ${res.status}`);
+    error.status = res.status;
+    error.auth = res.status === 401;
+    throw error;
+  }
   return data;
 }
 

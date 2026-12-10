@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     api_host: str = '127.0.0.1'
     api_port: int = 8080
     miniapp_url: str = ''
+    cookie_secure: bool = True
 
     @property
     def db_path(self) -> Path:

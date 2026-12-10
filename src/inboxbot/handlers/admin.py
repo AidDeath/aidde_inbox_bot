@@ -1,3 +1,4 @@
+import hashlib
 import secrets
 from datetime import date
 
@@ -19,6 +20,14 @@ from ..ui import esc
 
 router = Router(name='admin')
 INVITE_TTL = 7 * 86400
+WEB_LINK_TTL = 10 * 60
+
+
+def create_web_link(repo: Repo, cfg: Settings, uid: int) -> str:
+    token = secrets.token_urlsafe(24)
+    repo.create_login_token(hashlib.sha256(token.encode()).hexdigest(), uid, WEB_LINK_TTL)
+    base = versioned_url(cfg.miniapp_url).split('?')[0]
+    return f'{base}/auth/{token}'
 
 HELP = """📥 <b>Инбокс</b>
 
@@ -41,6 +50,7 @@ HELP = """📥 <b>Инбокс</b>
 
 <b>Прочее</b>
 /stats · /export · /members
+/web — ссылка для входа в браузере
 Inline: <code>@{bot} запрос</code> — поиск из любого чата"""
 
 OWNER_HELP = """
@@ -80,6 +90,11 @@ async def cmd_start(
             f'🔒 Доступа нет. Попроси владельца прислать приглашение.\nТвой ID: <code>{tg.id}</code>'
         )
         return
+    if arg == 'web' and cfg.miniapp_url:
+        await message.answer(
+            f'Вход в браузере (ссылка на 10 минут, одноразовая):\n{create_web_link(repo, cfg, tg.id)}'
+        )
+        return
     text = HELP + (OWNER_HELP if is_owner(user) else '')
     await message.answer(text.replace('{bot}', bot_username))
 
@@ -88,6 +103,18 @@ async def cmd_start(
 async def cmd_help(message: Message, bot_username: str, user: dict) -> None:
     text = HELP + (OWNER_HELP if is_owner(user) else '')
     await message.answer(text.replace('{bot}', bot_username))
+
+
+@router.message(Command('web'))
+async def cmd_web(message: Message, repo: Repo, cfg: Settings, user: dict) -> None:
+    if not cfg.miniapp_url:
+        await message.answer('Mini App не настроен: задай MINIAPP_URL в .env')
+        return
+    link = create_web_link(repo, cfg, user['tg_id'])
+    await message.answer(
+        f'Ссылка для входа в браузере, 10 минут и одноразовая:\n{link}\n\n'
+        'После входа браузер работает как обычное приложение.'
+    )
 
 
 @router.message(Command('app'))

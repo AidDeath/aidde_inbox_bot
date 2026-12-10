@@ -1,5 +1,6 @@
 import hashlib
 import logging
+import secrets
 from pathlib import Path
 
 from aiogram import Bot
@@ -17,7 +18,14 @@ log = logging.getLogger(__name__)
 WEBAPP_DIR = Path(__file__).resolve().parent.parent / 'webapp'
 MAX_BODY = 64 * 1024
 REQUESTS_PER_MINUTE = 120
-PUBLIC_PATHS = {'/api/health'}
+PUBLIC_PATHS = {'/api/health', '/api/info'}
+COOKIE_NAME = 'inbox_session'
+SESSION_TTL = 30 * 86400
+LOGIN_TTL = 10 * 60
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
 ASSETS = ('index.html', 'app.js', 'api.js', 'style.css')
 
 
@@ -36,6 +44,8 @@ def create_app(
     rules: Rules | None = None,
     rate_limit: int = REQUESTS_PER_MINUTE,
     tz: str = 'UTC',
+    bot_username: str = '',
+    cookie_secure: bool = True,
 ) -> web.Application:
     limiter = RateLimiter(rate_limit, 60)
 
@@ -44,19 +54,29 @@ def create_app(
         if not request.path.startswith('/api/') or request.path in PUBLIC_PATHS:
             return await handler(request)
 
+        repo: Repo = request.app[REPO]
         header = request.headers.get('Authorization', '')
-        if not header.startswith('tma '):
-            return err(401, 'нужна авторизация Mini App')
-        try:
-            data = validate_init_data(header[4:], bot_token)
-        except InitDataError as exc:
-            return err(401, str(exc))
-
-        tg_id = int(data['user']['id'])
-        user = request.app[REPO].get_user(tg_id)
+        user = None
+        if header.startswith('tma '):
+            try:
+                data = validate_init_data(header[4:], bot_token)
+            except InitDataError as exc:
+                return err(401, str(exc))
+            tg_id = int(data['user']['id'])
+            user = repo.get_user(tg_id)
+        else:
+            cookie = request.cookies.get(COOKIE_NAME)
+            if cookie:
+                session = repo.get_session(_token_hash(cookie))
+                if session:
+                    user = repo.get_user(session['user_id'])
+                    if user is None:
+                        return err(403, 'нет доступа к инбоксу')
+            if user is None:
+                return err(401, 'нужен вход через Telegram: отправь боту /web')
         if user is None:
             return err(403, 'нет доступа к инбоксу')
-        if not limiter.allow(tg_id):
+        if not limiter.allow(user['tg_id']):
             return err(429, 'слишком много запросов, подожди минуту')
 
         request[USER] = user
@@ -64,6 +84,32 @@ def create_app(
 
     async def health(_: web.Request) -> web.Response:
         return web.json_response({'ok': True})
+
+    async def login(request: web.Request) -> web.Response:
+        repo: Repo = request.app[REPO]
+        uid = repo.consume_login_token(_token_hash(request.match_info['token']))
+        if uid is None or repo.get_user(uid) is None:
+            return web.Response(
+                text='Ссылка для входа недействительна или истекла. Отправь боту /web ещё раз.',
+                content_type='text/plain',
+                status=403,
+            )
+        raw = secrets.token_urlsafe(32)
+        repo.create_session(_token_hash(raw), uid, SESSION_TTL)
+        response = web.HTTPFound('/')
+        response.set_cookie(
+            COOKIE_NAME,
+            raw,
+            max_age=SESSION_TTL,
+            httponly=True,
+            secure=cookie_secure,
+            samesite='Lax',
+            path='/',
+        )
+        return response
+
+    async def info(_: web.Request) -> web.Response:
+        return web.json_response({'bot_username': bot_username})
 
     async def me(request: web.Request) -> web.Response:
         user = request[USER]
@@ -89,7 +135,9 @@ def create_app(
     app[RULES] = rules or load_rules()
     app[TZ] = tz
     app.router.add_get('/api/health', health)
+    app.router.add_get('/api/info', info)
     app.router.add_get('/api/me', me)
+    app.router.add_get('/auth/{token}', login)
     register(app)
     app.router.add_get('/', index)
     app.router.add_static('/', WEBAPP_DIR, show_index=False)
@@ -104,8 +152,20 @@ async def start_api(
     bot: Bot | None = None,
     rules: Rules | None = None,
     tz: str = 'UTC',
+    bot_username: str = '',
+    cookie_secure: bool = True,
 ) -> web.AppRunner:
-    runner = web.AppRunner(create_app(repo, bot_token, bot=bot, rules=rules, tz=tz))
+    runner = web.AppRunner(
+        create_app(
+            repo,
+            bot_token,
+            bot=bot,
+            rules=rules,
+            tz=tz,
+            bot_username=bot_username,
+            cookie_secure=cookie_secure,
+        )
+    )
     await runner.setup()
     await web.TCPSite(runner, host, port).start()
     log.info('API listening on %s:%s', host, port)
