@@ -48,12 +48,12 @@ def test_pin_hash_and_validation():
         assert not is_valid_pin(bad)
 
 
-def test_pin_is_required_every_time(repo):
+def test_unlock_state_is_not_stored(repo):
     iid = repo.add_item(kind='note', title='x', note='x', added_by=1)
     repo.set_password(iid, hash_password('1234'))
-    # Разблокировка не хранится: повторный показ снова закрыт.
-    repo.c.execute('DELETE FROM unlocks')
-    assert 'unlocks' in {r[0] for r in repo.c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    tables = {row[0] for row in repo.c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert 'unlocks' not in tables
+    assert repo.get_item(iid)['password_hash'].startswith('scrypt$')
 
 
 def test_api_lock_unlock_and_masking(repo):
