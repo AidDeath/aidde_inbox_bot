@@ -30,7 +30,7 @@ def create_web_link(repo: Repo, cfg: Settings, uid: int) -> str:
     base = versioned_url(cfg.miniapp_url).split('?')[0].rstrip('/')
     return f'{base}/auth/{token}'
 
-HELP = """📥 <b>Инбокс</b>
+HELP = """📚 <b>Полка</b>
 
 Перешли сюда ссылку, текст, фото или файл — сохраню в общий список.
 Категория определится сама: по хэштегу, домену, словам или типу файла.
@@ -130,7 +130,7 @@ async def cmd_app(message: Message, cfg: Settings, user: dict) -> None:
             [InlineKeyboardButton(text='📱 Открыть инбокс', web_app=WebAppInfo(url=versioned_url(cfg.miniapp_url)))]
         ]
     )
-    text = 'Инбокс в приложении:'
+    text = 'Полка в приложении:'
     if is_owner(user):
         text += (
             '\n\nКнопка «Открыть» в профиле бота настраивается только в @BotFather:\n'

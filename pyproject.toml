@@ -1,7 +1,7 @@
 [project]
 name = "inboxbot"
 version = "0.1.0"
-description = "Общий инбокс ссылок, заметок и файлов в Telegram"
+description = "Полка — общий инбокс ссылок, заметок и файлов в Telegram"
 requires-python = ">=3.13"
 dependencies = [
     "aiogram>=3.13,<4",

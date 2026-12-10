@@ -63,7 +63,7 @@ async def run() -> None:
     await bot.set_my_commands(COMMANDS)
     if cfg.miniapp_url:
         await bot.set_chat_menu_button(
-            menu_button=MenuButtonWebApp(text='Инбокс', web_app=WebAppInfo(url=versioned_url(cfg.miniapp_url)))
+            menu_button=MenuButtonWebApp(text='Полка', web_app=WebAppInfo(url=versioned_url(cfg.miniapp_url)))
         )
     job = asyncio.create_task(run_jobs(bot, repo, cfg))
     api = await start_api(

@@ -3,7 +3,7 @@
 # Логи: journalctl --user -u inboxbot -f
 
 [Unit]
-Description=Inbox Telegram bot
+Description=Polka inbox bot
 After=network-online.target
 Wants=network-online.target
 

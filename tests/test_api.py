@@ -265,3 +265,14 @@ def test_star_hides_archived_and_category_shows_archived_last(repo):
     repo.set_category(a, 'Фильмы', 'manual')
     repo.set_category(b, 'Фильмы', 'manual')
     assert repo.list_ids('cat', 'Фильмы', 1) == [a, b]
+
+
+def test_webapp_serves_favicon(repo):
+    async def scenario():
+        async with TestClient(TestServer(create_app(repo, TOKEN))) as client:
+            for path in ('/favicon.ico', '/favicon.png', '/apple-touch-icon.png'):
+                resp = await client.get(path)
+                assert resp.status == 200, path
+                assert resp.headers['Content-Type'].startswith('image'), path
+
+    asyncio.run(scenario())
