@@ -42,7 +42,10 @@ def render_markdown(item: dict[str, Any], added_by: str, files: list[str]) -> st
         '---',
         '',
     ]
-    parts = [p.strip() for p in (item['description'], item['note'], item['content']) if p and p.strip()]
+    if item.get('password_hash'):
+        parts = ['🔒 Содержимое защищено PIN-кодом']
+    else:
+        parts = [p.strip() for p in (item['description'], item['note'], item['content']) if p and p.strip()]
     if files:
         parts.append('\n'.join(f'- [{name}]({name})' for name in files))
     return '\n'.join(front) + '\n\n'.join(parts) + '\n'
@@ -78,6 +81,8 @@ async def export_parts(repo: Repo, bot: Bot, stats: dict[str, int]) -> AsyncIter
         files = repo.list_files(item['id']) if item['kind'] == 'album' else []
         if item['file_id']:
             files = [{'kind': item['kind'], 'file_id': item['file_id'], 'file_name': item['file_name']}]
+        if item.get('password_hash'):
+            files = []
         paths: list[str] = []
         for pos, f in enumerate(files):
             ext = EXTENSIONS.get(f['kind'], '')

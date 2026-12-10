@@ -178,6 +178,25 @@ class Repo:
             'GROUP BY category ORDER BY n DESC, category'
         )
 
+    def set_password(self, iid: int, stored: str) -> None:
+        self.c.execute('UPDATE items SET password_hash=? WHERE id=?', (stored, iid))
+        self.c.execute('DELETE FROM unlocks WHERE item_id=?', (iid,))
+
+    def clear_password(self, iid: int) -> None:
+        self.c.execute('UPDATE items SET password_hash=NULL WHERE id=?', (iid,))
+        self.c.execute('DELETE FROM unlocks WHERE item_id=?', (iid,))
+
+    def unlock(self, iid: int, uid: int, ttl: int) -> None:
+        self.c.execute(
+            'INSERT OR REPLACE INTO unlocks (item_id, user_id, until) VALUES (?,?,?)', (iid, uid, now() + ttl)
+        )
+
+    def is_unlocked(self, iid: int, uid: int) -> bool:
+        return self._row('SELECT 1 FROM unlocks WHERE item_id=? AND user_id=? AND until>?', (iid, uid, now())) is not None
+
+    def set_lock_input(self, uid: int, iid: int | None, mode: str | None) -> None:
+        self.c.execute('UPDATE views SET lock_item=?, lock_mode=? WHERE user_id=?', (iid, mode, uid))
+
     def set_remind(self, iid: int, ts: int | None, src: str | None = None, by: int | None = None) -> None:
         if ts is None:
             self.c.execute('UPDATE items SET remind_at=NULL, remind_src=NULL, remind_by=NULL WHERE id=?', (iid,))

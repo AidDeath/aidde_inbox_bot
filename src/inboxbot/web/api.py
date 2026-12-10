@@ -11,6 +11,7 @@ from aiohttp import web
 
 from ..classify import apply_auto
 from ..items import create_text_item, fetch_link, spawn
+from ..locks import UNLOCK_TTL, hash_password, is_valid_pin, verify_password
 from ..reminders import presets
 from ..repo import Repo, now
 from ..ui import SECRET_CATEGORY, trunc
@@ -48,14 +49,22 @@ def err(status: int, message: str) -> web.Response:
     return web.json_response({'error': message}, status=status)
 
 
+def _visibility(repo: Repo, item: dict[str, Any], uid: int) -> tuple[bool, bool]:
+    locked = bool(item['password_hash'])
+    unlocked = repo.is_unlocked(item['id'], uid) if locked else True
+    return locked, unlocked
+
+
 def brief(repo: Repo, item: dict[str, Any], uid: int) -> dict[str, Any]:
+    locked, unlocked = _visibility(repo, item, uid)
+    hidden = (locked and not unlocked) or (item['category'] == SECRET_CATEGORY and not locked)
     return {
         'id': item['id'],
         'kind': item['kind'],
         'title': item['title'],
         'url': item['url'],
         'domain': item['domain'],
-        'snippet': '' if item['category'] == SECRET_CATEGORY else trunc(item['description'] or item['note'], 240),
+        'snippet': '' if hidden else trunc(item['description'] or item['note'], 240),
         'created_at': item['created_at'],
         'added_by': repo.user_name(item['added_by']),
         'starred': bool(item['starred']),
@@ -69,6 +78,8 @@ def brief(repo: Repo, item: dict[str, Any], uid: int) -> dict[str, Any]:
         'has_text': bool(item['content']),
         'remind_at': item['remind_at'],
         'remind_src': item['remind_src'],
+        'locked': locked,
+        'unlocked': unlocked,
     }
 
 
@@ -81,6 +92,9 @@ def _preview_kind(repo: Repo, item: dict[str, Any]) -> str:
 
 def full(repo: Repo, item: dict[str, Any], uid: int, is_owner: bool) -> dict[str, Any]:
     data = brief(repo, item, uid)
+    if data['locked'] and not data['unlocked']:
+        data.update({'description': '', 'note': '', 'content': '', 'image_url': None, 'url': None, 'files': []})
+        return data
     data.update(
         {
             'files': [
@@ -274,6 +288,62 @@ async def item_file(request: web.Request) -> web.Response:
     )
 
 
+async def unlock_item(request: web.Request) -> web.Response:
+    repo: Repo = request.app[REPO]
+    item = _item_or_404(request)
+    if item is None:
+        return err(404, 'запись не найдена')
+    if not item['password_hash']:
+        return err(400, 'на записи нет PIN-кода')
+    try:
+        body = await request.json()
+    except ValueError:
+        return err(400, 'нужен JSON')
+    pin = str((body or {}).get('pin', ''))
+    if not verify_password(pin, item['password_hash']):
+        return err(403, 'неверный PIN-код')
+    repo.unlock(item['id'], request[USER]['tg_id'], UNLOCK_TTL)
+    updated = repo.get_item(item['id'])
+    return web.json_response(full(repo, updated, request[USER]['tg_id'], request[USER]['role'] == 'owner'))
+
+
+def _can_manage(user: dict, item: dict) -> bool:
+    return user['role'] == 'owner' or item['added_by'] == user['tg_id']
+
+
+async def set_lock(request: web.Request) -> web.Response:
+    repo: Repo = request.app[REPO]
+    user = request[USER]
+    item = _item_or_404(request)
+    if item is None:
+        return err(404, 'запись не найдена')
+    if not _can_manage(user, item):
+        return err(403, 'PIN ставит автор или владелец')
+    try:
+        body = await request.json()
+    except ValueError:
+        return err(400, 'нужен JSON')
+    pin = str((body or {}).get('pin', ''))
+    if not is_valid_pin(pin):
+        return err(400, 'PIN-код — ровно 4 цифры')
+    repo.set_password(item['id'], hash_password(pin))
+    updated = repo.get_item(item['id'])
+    return web.json_response(full(repo, updated, user['tg_id'], user['role'] == 'owner'))
+
+
+async def remove_lock(request: web.Request) -> web.Response:
+    repo: Repo = request.app[REPO]
+    user = request[USER]
+    item = _item_or_404(request)
+    if item is None:
+        return err(404, 'запись не найдена')
+    if not _can_manage(user, item):
+        return err(403, 'PIN снимает автор или владелец')
+    repo.clear_password(item['id'])
+    updated = repo.get_item(item['id'])
+    return web.json_response(full(repo, updated, user['tg_id'], user['role'] == 'owner'))
+
+
 async def send_file_to_chat(request: web.Request) -> web.Response:
     repo: Repo = request.app[REPO]
     bot = request.app[BOT]
@@ -411,3 +481,6 @@ def register(app: web.Application) -> None:
     app.router.add_delete(r'/api/items/{id:\d+}', delete_item)
     app.router.add_get(r'/api/items/{id:\d+}/file', item_file)
     app.router.add_post(r'/api/items/{id:\d+}/send', send_file_to_chat)
+    app.router.add_post(r'/api/items/{id:\d+}/unlock', unlock_item)
+    app.router.add_post(r'/api/items/{id:\d+}/lock', set_lock)
+    app.router.add_delete(r'/api/items/{id:\d+}/lock', remove_lock)

@@ -93,7 +93,11 @@ def paginate(text: str, limit: int = PAGE_LIMIT) -> list[str]:
     return pages
 
 
-def card_text(item: dict, read: bool, adder: str, head: str, files: int = 0, icon: str = '') -> str:
+def card_text(
+    item: dict, read: bool, adder: str, head: str, files: int = 0, icon: str = '', hidden: bool | None = None
+) -> str:
+    if hidden is None:
+        hidden = item['category'] == SECRET_CATEGORY
     title = item['title'] or '(без названия)'
     lines = [head, '', f"{KIND_ICON.get(item['kind'], '•')} <b>{esc(trunc(title, 200))}</b>"]
 
@@ -108,8 +112,11 @@ def card_text(item: dict, read: bool, adder: str, head: str, files: int = 0, ico
     meta.append(ago(item['created_at']))
     lines.append(' · '.join(meta))
 
-    if item['category'] == SECRET_CATEGORY:
-        lines += ['', '🔒 Содержимое скрыто, открой заметку']
+    if hidden:
+        if item.get('password_hash'):
+            lines += ['', '🔐 Защищено PIN-кодом']
+        else:
+            lines += ['', '🔒 Содержимое скрыто, открой заметку']
     else:
         if item['description']:
             lines += ['', f"<i>{esc(trunc(item['description'], 400))}</i>"]
@@ -138,16 +145,23 @@ def card_text(item: dict, read: bool, adder: str, head: str, files: int = 0, ico
     return '\n'.join(lines)
 
 
-def card_kb(item: dict, read: bool) -> InlineKeyboardMarkup:
+def card_kb(item: dict, read: bool, unlocked: bool = True) -> InlineKeyboardMarkup:
     iid = item['id']
     rows = []
     top = []
-    if item['kind'] == 'link' and item['url']:
+    locked = bool(item.get('password_hash')) and not unlocked
+    if locked:
+        rows.append([Btn(text='🔓 Ввести PIN', callback_data=f'p:u:{iid}')])
+    if not locked and item['kind'] == 'link' and item['url']:
         top.append(Btn(text='🔗 Открыть', url=item['url']))
-    if item['content']:
+    if not locked and item['content']:
         top.append(Btn(text='📖 Читать', callback_data=f'rd:{iid}:0'))
-    if item['file_id'] or item['kind'] == 'album':
+    if locked:
+        pass
+    elif item['file_id'] or item['kind'] == 'album':
         top.append(Btn(text='📎 Файл', callback_data=f'c:f:{iid}'))
+    if not locked and item['content']:
+        pass
     if top:
         rows.append(top)
     rows.append(
@@ -158,15 +172,15 @@ def card_kb(item: dict, read: bool) -> InlineKeyboardMarkup:
             Btn(text='🗄↩' if item['status'] == 'archived' else '🗄', callback_data=f'c:a:{iid}'),
         ]
     )
-    rows.append(
-        [
-            Btn(text='◀', callback_data='c:p:0'),
-            Btn(text='📂', callback_data=f'c:k:{iid}'),
-            Btn(text='✏️', callback_data=f'c:e:{iid}'),
-            Btn(text='🗑', callback_data=f'c:d:{iid}'),
-            Btn(text='▶', callback_data='c:n:0'),
-        ]
-    )
+    row = [
+        Btn(text='◀', callback_data='c:p:0'),
+        Btn(text='📂', callback_data=f'c:k:{iid}'),
+        Btn(text='🔑', callback_data=f'p:l:{iid}'),
+    ]
+    if not locked:
+        row.append(Btn(text='✏️', callback_data=f'c:e:{iid}'))
+    row += [Btn(text='🗑', callback_data=f'c:d:{iid}'), Btn(text='▶', callback_data='c:n:0')]
+    rows.append(row)
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -206,6 +220,15 @@ def reminder_kb(iid: int) -> InlineKeyboardMarkup:
                 Btn(text='Завтра', callback_data=f'r:tm9:{iid}'),
             ],
             [Btn(text='✓ Готово', callback_data=f'r:done:{iid}')],
+        ]
+    )
+
+
+def lock_menu_kb(iid: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [Btn(text='Сменить PIN', callback_data=f'p:set:{iid}'), Btn(text='Снять PIN', callback_data=f'p:rm:{iid}')],
+            [Btn(text='« Назад', callback_data=f'c:x:{iid}')],
         ]
     )
 
@@ -250,6 +273,8 @@ def card(repo: Repo, uid: int, view: dict, rules=None) -> tuple[str, InlineKeybo
         repo.set_pos(uid, pos)
     item = repo.get_item(ids[pos])
     read = repo.is_read(item['id'], uid)
+    unlocked = repo.is_unlocked(item['id'], uid) if item['password_hash'] else True
+    hidden = (not unlocked) or (item['category'] == SECRET_CATEGORY and not item['password_hash'])
     text = card_text(
         item,
         read,
@@ -257,8 +282,9 @@ def card(repo: Repo, uid: int, view: dict, rules=None) -> tuple[str, InlineKeybo
         f'{head} · <b>{pos + 1}/{len(ids)}</b>',
         len(repo.list_files(item['id'])) if item['kind'] == 'album' else 0,
         rules.icon(item['category']) if rules and item['category'] else '',
+        hidden,
     )
-    return text, card_kb(item, read), item['id']
+    return text, card_kb(item, read, unlocked), item['id']
 
 
 def current_item_id(repo: Repo, uid: int) -> int | None:

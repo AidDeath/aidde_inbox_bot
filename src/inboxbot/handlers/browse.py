@@ -24,6 +24,7 @@ from ..ui import (
     fmt_ts,
     parse_duration,
     picker_kb,
+    lock_menu_kb,
     read_page,
     refresh_message,
     remind_pick_kb,
@@ -51,6 +52,7 @@ async def drop_aux(bot: Bot, repo: Repo, uid: int) -> None:
     repo.set_aux(uid, None)
     repo.set_edit(uid, None)
     repo.set_remind_input(uid, None)
+    repo.set_lock_input(uid, None, None)
 
 
 async def open_view(
@@ -335,6 +337,39 @@ async def remind_action(cb: CallbackQuery, bot: Bot, repo: Repo, rules, cfg: Set
         await cb.message.edit_text(f"{cb.message.text}\n\n{status}", reply_markup=markup)
     else:
         await refresh_message(cb.message, repo, uid, rules)
+
+
+@router.callback_query(F.data.startswith('p:'))
+async def lock_action(cb: CallbackQuery, bot: Bot, repo: Repo, rules, user: dict) -> None:
+    _, act, raw = cb.data.split(':')
+    uid = user['tg_id']
+    iid = int(raw)
+    item = repo.get_item(iid)
+    if item is None:
+        await cb.answer('Запись не найдена', show_alert=True)
+        return
+    if act in ('set', 'rm') and item['added_by'] != uid and user['role'] != 'owner':
+        await cb.answer('Менять PIN может автор или владелец', show_alert=True)
+        return
+    if act == 'rm':
+        repo.clear_password(iid)
+        await cb.answer('PIN снят')
+        await refresh_message(cb.message, repo, uid, rules)
+        return
+    if act == 'l' and item['password_hash']:
+        await cb.message.edit_reply_markup(reply_markup=lock_menu_kb(iid))
+        await cb.answer()
+        return
+    mode = 'set' if act in ('l', 'set') else 'unlock'
+    prompt = await bot.send_message(
+        cb.from_user.id,
+        '🔑 Пришли PIN-код из 4 цифр. /cancel — отмена'
+        if mode == 'set'
+        else '🔓 Введи PIN-код (4 цифры). /cancel — отмена',
+    )
+    repo.set_aux(uid, prompt.message_id)
+    repo.set_lock_input(uid, iid, mode)
+    await cb.answer()
 
 
 @router.callback_query(F.data.startswith('g:'))

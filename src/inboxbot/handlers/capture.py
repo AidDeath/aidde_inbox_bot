@@ -10,6 +10,7 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import Message, ReactionTypeEmoji
 
 from ..classify import apply_auto, hashtag_category
+from ..locks import UNLOCK_TTL, hash_password, is_valid_pin, verify_password
 from ..config import Settings
 from ..items import create_text_item, fetch_link, spawn
 from ..ocr import ocr_item
@@ -123,6 +124,32 @@ def auto_remind(repo: Repo, cfg: Settings, iid: int, text: str, uid: int) -> Non
         repo.set_remind(iid, int(target.timestamp()), 'text', uid)
 
 
+async def apply_lock_input(
+    message: Message, bot: Bot, repo: Repo, rules, uid: int, iid: int, mode: str, text: str
+) -> None:
+    item = repo.get_item(iid)
+    await drop_aux(bot, repo, uid)
+    try:
+        await message.delete()
+    except TelegramBadRequest:
+        pass
+    if item is None:
+        await message.answer('Запись уже удалена.')
+        return
+    pin = text.strip()
+    if mode == 'set':
+        if not is_valid_pin(pin):
+            await message.answer(f'PIN-код — ровно 4 цифры. Пришли ещё раз или /cancel.')
+            return
+        repo.set_password(iid, hash_password(pin))
+    else:
+        if not verify_password(pin, item['password_hash']):
+            await message.answer('Неверный PIN-код.')
+            return
+        repo.unlock(iid, uid, UNLOCK_TTL)
+    await refresh_stored(bot, repo, uid, rules)
+
+
 async def apply_remind_input(
     message: Message, bot: Bot, repo: Repo, rules, cfg: Settings, uid: int, iid: int, text: str
 ) -> None:
@@ -189,6 +216,9 @@ async def on_text(message: Message, bot: Bot, repo: Repo, rules, cfg: Settings, 
         return
     uid = user['tg_id']
     view = repo.get_view(uid)
+    if view and view['lock_item']:
+        await apply_lock_input(message, bot, repo, rules, uid, view['lock_item'], view['lock_mode'] or 'set', text)
+        return
     if view and view['remind_item']:
         await apply_remind_input(message, bot, repo, rules, cfg, uid, view['remind_item'], text)
         return

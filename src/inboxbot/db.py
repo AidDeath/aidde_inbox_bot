@@ -87,6 +87,13 @@ CREATE TABLE IF NOT EXISTS sessions (
     last_seen  INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS unlocks (
+    item_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    until   INTEGER NOT NULL,
+    PRIMARY KEY (item_id, user_id)
+);
+
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -130,12 +137,19 @@ def connect(path: Path) -> sqlite3.Connection:
 
 
 MIGRATIONS = {
-    'views': [('aux_msg_id', 'INTEGER'), ('edit_item', 'INTEGER'), ('remind_item', 'INTEGER')],
+    'views': [
+        ('aux_msg_id', 'INTEGER'),
+        ('edit_item', 'INTEGER'),
+        ('remind_item', 'INTEGER'),
+        ('lock_item', 'INTEGER'),
+        ('lock_mode', 'TEXT'),
+    ],
     'items': [
         ('category', 'TEXT'),
         ('category_src', 'TEXT'),
         ('remind_src', 'TEXT'),
         ('remind_by', 'INTEGER'),
+        ('password_hash', 'TEXT'),
     ],
 }
 

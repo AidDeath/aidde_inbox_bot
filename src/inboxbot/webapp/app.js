@@ -80,6 +80,7 @@ function Card({ item, selecting, checked, onToggle }) {
     item.archived && '🗄',
     item.category && `📂 ${item.category}${SOURCE_LABEL[item.category_source] || ''}`,
     item.remind_at && '⏰',
+    item.locked && '🔐',
   ].filter(Boolean);
   const body = html`
     ${item.preview_kind === 'photo' ? html`<${Thumb} id=${item.id} />` : null}
@@ -305,6 +306,8 @@ function ItemView({ id, meta, reload }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   const [remindOpen, setRemindOpen] = useState(false);
+  const [lockOpen, setLockOpen] = useState(false);
+  const [pin, setPin] = useState('');
   const back = useCallback(() => { location.hash = lastListHash; }, []);
   useBackButton(back);
 
@@ -335,11 +338,45 @@ function ItemView({ id, meta, reload }) {
   if (error) return html`<div class="notice">${error}</div>`;
   if (!item) return html`<div class="notice">Загрузка…</div>`;
 
+  const hidden = Boolean(item.locked && !item.unlocked);
+  const unlock = async () => {
+    try {
+      setItem(await api(`/api/items/${id}/unlock`, { method: 'POST', body: { pin } }));
+      setPin('');
+      setLockOpen(false);
+      reload();
+    } catch (e) {
+      notify(e.message);
+    }
+  };
+  const setPinCode = async () => {
+    try {
+      setItem(await api(`/api/items/${id}/lock`, { method: 'POST', body: { pin } }));
+      setPin('');
+      notify('PIN-код установлен');
+      reload();
+    } catch (e) {
+      notify(e.message);
+    }
+  };
+  const removePin = async () => {
+    if (!(await confirmAsync('Снять PIN-код с записи?'))) return;
+    try {
+      setItem(await api(`/api/items/${id}/lock`, { method: 'DELETE' }));
+      setPin('');
+      notify('PIN-код снят');
+    } catch (e) {
+      notify(e.message);
+    }
+  };
+
   return html`
     <main class="item">
       <h1>${KIND_ICON[item.kind] || '•'} ${item.title || '(без названия)'}</h1>
       <div class="meta">${item.domain || item.kind} · ${item.added_by} · ${ago(item.created_at)} назад</div>
-      ${item.url ? html`<a class="btn" href=${item.url} target="_blank" rel="noopener">🔗 Открыть оригинал</a>` : null}
+      ${!hidden && item.url
+        ? html`<a class="btn" href=${item.url} target="_blank" rel="noopener">🔗 Открыть оригинал</a>`
+        : null}
 
       <div class="actions icons">
         <button class=${item.starred ? 'on' : ''} title="Звезда" aria-label="Звезда"
@@ -348,10 +385,29 @@ function ItemView({ id, meta, reload }) {
           onClick=${() => patch({ read: !item.read })}>${item.read ? '✓' : '👁'}</button>
         <button class=${item.remind_at ? 'on' : ''} title="Напоминание" aria-label="Напоминание"
           onClick=${() => setRemindOpen(v => !v)}>⏰</button>
+        <button class=${item.locked ? 'on' : ''} title="PIN-код" aria-label="PIN-код"
+          onClick=${() => setLockOpen(v => !v)}>🔑</button>
         <button title=${item.archived ? 'Вернуть из архива' : 'В архив'} aria-label="Архив"
           onClick=${() => patch({ archived: !item.archived })}>${item.archived ? '🗄↩' : '🗄'}</button>
         ${item.can_delete ? html`<button class="danger" title="Удалить" aria-label="Удалить" onClick=${remove}>🗑</button>` : null}
       </div>
+
+      ${hidden ? html`
+        <div class="field">🔐 Защищено PIN-кодом
+          <input type="password" inputmode="numeric" maxlength="4" value=${pin}
+            onInput=${e => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} />
+          <button class="btn" disabled=${pin.length !== 4} onClick=${unlock}>Открыть</button>
+        </div>` : null}
+
+      ${lockOpen && !hidden ? html`
+        <div class="field">${item.locked ? 'Сменить PIN-код' : 'Установить PIN-код'}
+          <input type="password" inputmode="numeric" maxlength="4" value=${pin}
+            onInput=${e => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} />
+          <div class="actions">
+            <button disabled=${pin.length !== 4} onClick=${setPinCode}>${item.locked ? 'Сменить' : 'Установить'}</button>
+            ${item.locked ? html`<button class="danger" onClick=${removePin}>Снять</button>` : null}
+          </div>
+        </div>` : null}
 
       ${remindOpen ? html`
         <div class="field">Напоминание
@@ -382,11 +438,11 @@ function ItemView({ id, meta, reload }) {
           : null}
       </label>
 
-      ${item.description ? html`<p class="desc">${item.description}</p>` : null}
+      ${!hidden && item.description ? html`<p class="desc">${item.description}</p>` : null}
 
-      ${item.has_file ? html`<${FilePreview} item=${item} />` : null}
+      ${!hidden && item.has_file ? html`<${FilePreview} item=${item} />` : null}
 
-      ${editing ? html`
+      ${hidden ? null : editing ? html`
         <div class="field">
           <textarea rows="6" value=${draft} onInput=${e => setDraft(e.target.value)}></textarea>
           <div class="actions">
@@ -398,8 +454,9 @@ function ItemView({ id, meta, reload }) {
           <button onClick=${() => { setDraft(item.note || item.title || ''); setEditing(true); }}>✏️ Изменить текст</button>
         </div>`}
 
-      ${!editing && item.note && item.kind !== 'link' ? html`<div class="note">${item.note}</div>` : null}
-      ${item.content ? html`<${Reader} text=${item.content} />` : null}
+      ${!hidden && !editing && item.note && item.kind !== 'link'
+        ? html`<div class="note">${item.note}</div>` : null}
+      ${!hidden && item.content ? html`<${Reader} text=${item.content} />` : null}
     </main>`;
 }
 
