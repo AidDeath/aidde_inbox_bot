@@ -91,7 +91,7 @@ async def cmd_help(message: Message, bot_username: str, user: dict) -> None:
 
 
 @router.message(Command('app'))
-async def cmd_app(message: Message, cfg: Settings) -> None:
+async def cmd_app(message: Message, cfg: Settings, user: dict) -> None:
     if not cfg.miniapp_url:
         await message.answer('Mini App не настроен: задай MINIAPP_URL в .env')
         return
@@ -100,7 +100,15 @@ async def cmd_app(message: Message, cfg: Settings) -> None:
             [InlineKeyboardButton(text='📱 Открыть инбокс', web_app=WebAppInfo(url=versioned_url(cfg.miniapp_url)))]
         ]
     )
-    await message.answer('Инбокс в приложении:', reply_markup=kb)
+    text = 'Инбокс в приложении:'
+    if is_owner(user):
+        text += (
+            '\n\nКнопка «Открыть» в профиле бота настраивается только в @BotFather:\n'
+            '/mybots → твой бот → Bot Settings → Configure Mini App → Enable Mini App\n'
+            f'URL: <code>{versioned_url(cfg.miniapp_url)}</code>\n'
+            'Для короткой ссылки вида t.me/бот/app задай там же имя приложения.'
+        )
+    await message.answer(text, reply_markup=kb)
 
 
 @router.message(Command('invite'))
