@@ -1,17 +1,21 @@
 import asyncio
 import logging
 import re
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import Message, ReactionTypeEmoji
 
 from ..classify import apply_auto, hashtag_category
+from ..config import Settings
 from ..items import create_text_item, fetch_link, spawn
 from ..ocr import ocr_item
+from ..reminders import parse_reminder
 from ..transcribe import MAX_SECONDS, transcribe_item
 from ..repo import Repo
-from ..ui import ago, esc, refresh_stored, trunc
+from ..ui import ago, esc, fmt_ts, refresh_stored, trunc
 from .browse import drop_aux
 
 log = logging.getLogger(__name__)
@@ -51,13 +55,38 @@ async def apply_hashtags_to_current(bot: Bot, repo: Repo, rules, uid: int, text:
     return unknown
 
 
-async def apply_edit(message: Message, bot: Bot, repo: Repo, rules, uid: int, iid: int, text: str) -> None:
+def auto_remind(repo: Repo, cfg: Settings, iid: int, text: str, uid: int) -> None:
+    item = repo.get_item(iid)
+    if item is None or item['remind_at']:
+        return
+    target = parse_reminder(text, datetime.now(ZoneInfo(cfg.timezone)))
+    if target:
+        repo.set_remind(iid, int(target.timestamp()), 'text', uid)
+
+
+async def apply_remind_input(
+    message: Message, bot: Bot, repo: Repo, rules, cfg: Settings, uid: int, iid: int, text: str
+) -> None:
+    await drop_aux(bot, repo, uid)
+    target = parse_reminder(text, datetime.now(ZoneInfo(cfg.timezone)))
+    if target is None:
+        await message.answer('Не понял время. Примеры: «завтра в 9», «через 2 часа», «12.03 14:00».')
+        return
+    repo.set_remind(iid, int(target.timestamp()), 'manual', uid)
+    await message.answer(f'⏰ Напомню: {fmt_ts(int(target.timestamp()))}')
+    await refresh_stored(bot, repo, uid, rules)
+
+
+async def apply_edit(
+    message: Message, bot: Bot, repo: Repo, rules, cfg: Settings, uid: int, iid: int, text: str
+) -> None:
     if repo.get_item(iid) is None:
         await drop_aux(bot, repo, uid)
         await message.answer('Запись уже удалена.')
         return
     repo.update_item(iid, title=trunc(text.strip().splitlines()[0], 120), note=text)
     apply_auto(repo, rules, iid)
+    auto_remind(repo, cfg, iid, text, uid)
     await drop_aux(bot, repo, uid)
     try:
         await message.delete()
@@ -66,7 +95,7 @@ async def apply_edit(message: Message, bot: Bot, repo: Repo, rules, uid: int, ii
     await refresh_stored(bot, repo, uid, rules)
 
 
-async def save_text(message: Message, repo: Repo, rules, uid: int) -> None:
+async def save_text(message: Message, repo: Repo, rules, cfg: Settings, uid: int) -> None:
     text = message.text or ''
     item, created = create_text_item(repo, rules, uid, text)
     if not created:
@@ -75,6 +104,7 @@ async def save_text(message: Message, repo: Repo, rules, uid: int) -> None:
             f"добавил {esc(repo.user_name(item['added_by']))}, {ago(item['created_at'])}"
         )
         return
+    auto_remind(repo, cfg, item['id'], text, uid)
     if item['kind'] == 'link':
         reply = await message.reply(f"✅ Сохранил #{item['id']}")
         spawn(_enrich_and_report(repo, rules, item['id'], reply))
@@ -92,14 +122,17 @@ async def _enrich_and_report(repo: Repo, rules, iid: int, reply: Message) -> Non
 
 
 @router.message(F.text)
-async def on_text(message: Message, bot: Bot, repo: Repo, rules, user: dict) -> None:
+async def on_text(message: Message, bot: Bot, repo: Repo, rules, cfg: Settings, user: dict) -> None:
     text = message.text
     if text.startswith('/'):
         return
     uid = user['tg_id']
     view = repo.get_view(uid)
+    if view and view['remind_item']:
+        await apply_remind_input(message, bot, repo, rules, cfg, uid, view['remind_item'], text)
+        return
     if view and view['edit_item']:
-        await apply_edit(message, bot, repo, rules, uid, view['edit_item'], text)
+        await apply_edit(message, bot, repo, rules, cfg, uid, view['edit_item'], text)
         return
     if HASHTAG_ONLY_RE.match(text):
         unknown = await apply_hashtags_to_current(bot, repo, rules, uid, text)
@@ -114,7 +147,7 @@ async def on_text(message: Message, bot: Bot, repo: Repo, rules, user: dict) -> 
             except Exception:
                 pass
         return
-    await save_text(message, repo, rules, uid)
+    await save_text(message, repo, rules, cfg, uid)
 
 
 def media_info(m: Message) -> tuple[str, str, str | None, str]:
@@ -159,7 +192,7 @@ def queue_album(message: Message, bot: Bot, repo: Repo, rules, uid: int) -> None
 
 
 @router.message(MEDIA)
-async def on_media(message: Message, bot: Bot, repo: Repo, rules, user: dict) -> None:
+async def on_media(message: Message, bot: Bot, repo: Repo, rules, cfg: Settings, user: dict) -> None:
     if message.media_group_id:
         queue_album(message, bot, repo, rules, user['tg_id'])
         return
@@ -175,6 +208,8 @@ async def on_media(message: Message, bot: Bot, repo: Repo, rules, user: dict) ->
         added_by=user['tg_id'],
     )
     apply_auto(repo, rules, iid)
+    if caption:
+        auto_remind(repo, cfg, iid, caption, user['tg_id'])
     await message.reply(f'✅ Сохранил #{iid}')
     if kind == 'photo':
         spawn(ocr_item(bot, repo, iid))

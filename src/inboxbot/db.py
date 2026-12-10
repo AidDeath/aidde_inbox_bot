@@ -114,8 +114,13 @@ def connect(path: Path) -> sqlite3.Connection:
 
 
 MIGRATIONS = {
-    'views': [('aux_msg_id', 'INTEGER'), ('edit_item', 'INTEGER')],
-    'items': [('category', 'TEXT'), ('category_src', 'TEXT')],
+    'views': [('aux_msg_id', 'INTEGER'), ('edit_item', 'INTEGER'), ('remind_item', 'INTEGER')],
+    'items': [
+        ('category', 'TEXT'),
+        ('category_src', 'TEXT'),
+        ('remind_src', 'TEXT'),
+        ('remind_by', 'INTEGER'),
+    ],
 }
 
 

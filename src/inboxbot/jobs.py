@@ -9,7 +9,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from .config import Settings
 from .repo import Repo, now
-from .ui import ago, esc, fmt_ts, trunc
+from .ui import ago, esc, reminder_kb, reminder_text, trunc
 
 log = logging.getLogger(__name__)
 FORGOTTEN_AFTER = 30 * 86400
@@ -47,9 +47,14 @@ async def _send(bot: Bot, chat_id: int, text: str, kb: InlineKeyboardMarkup | No
 async def tick(bot: Bot, repo: Repo, cfg: Settings) -> None:
     for item in repo.due_reminders(now()):
         repo.set_remind(item['id'], None)
-        text = f"⏰ <b>Напоминание</b>\n{esc(trunc(item['title'], 150))}\n#{item['id']}"
-        for user in repo.list_users():
-            await _send(bot, user['tg_id'], text)
+        target = repo.get_user(item['remind_by'] or item['added_by'])
+        if target is None:
+            target = next((u for u in repo.list_users() if u['role'] == 'owner'), None) or repo.get_user(
+                item['added_by']
+            )
+        if target is None:
+            continue
+        await _send(bot, target['tg_id'], reminder_text(item, repo.user_name(item['added_by'])), reminder_kb(item['id']))
 
     local = datetime.now(ZoneInfo(cfg.timezone))
     today = local.date().isoformat()

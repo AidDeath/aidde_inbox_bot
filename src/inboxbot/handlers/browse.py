@@ -1,5 +1,8 @@
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
 from aiogram.filters import Command, CommandObject
 from aiogram.types import (
     CallbackQuery,
@@ -10,6 +13,8 @@ from aiogram.types import (
     Message,
 )
 
+from ..config import Settings
+from ..reminders import parse_reminder
 from ..repo import Repo, now
 from ..ui import (
     card,
@@ -21,6 +26,9 @@ from ..ui import (
     picker_kb,
     read_page,
     refresh_message,
+    remind_pick_kb,
+    reminder_kb,
+    reminder_text,
 )
 
 router = Router(name='browse')
@@ -42,6 +50,7 @@ async def drop_aux(bot: Bot, repo: Repo, uid: int) -> None:
             pass
     repo.set_aux(uid, None)
     repo.set_edit(uid, None)
+    repo.set_remind_input(uid, None)
 
 
 async def open_view(
@@ -125,6 +134,26 @@ async def cmd_later(message: Message, command: CommandObject, repo: Repo, user: 
     await message.answer(f'⏰ Напомню про #{iid}: {fmt_ts(now() + secs)}')
 
 
+@router.message(Command('remind'))
+async def cmd_remind(message: Message, command: CommandObject, repo: Repo, cfg: Settings, user: dict) -> None:
+    uid = user['tg_id']
+    iid = current_item_id(repo, uid)
+    if iid is None:
+        await message.answer('Сначала открой карточку через /inbox.')
+        return
+    text = (command.args or '').strip()
+    if not text:
+        now_dt = datetime.now(ZoneInfo(cfg.timezone))
+        await message.answer('⏰ Когда напомнить?', reply_markup=remind_pick_kb(iid, now_dt))
+        return
+    target = parse_reminder(text, datetime.now(ZoneInfo(cfg.timezone)))
+    if target is None:
+        await message.answer('Не понял время. Примеры: «завтра в 9», «через 2 часа», «12.03 14:00».')
+        return
+    repo.set_remind(iid, int(target.timestamp()), 'manual', uid)
+    await message.answer(f'⏰ Напомню: {fmt_ts(int(target.timestamp()))}')
+
+
 @router.message(Command('read'))
 async def cmd_read(message: Message, command: CommandObject, bot: Bot, repo: Repo, user: dict) -> None:
     arg = (command.args or '').strip()
@@ -164,7 +193,7 @@ async def send_album(bot: Bot, chat_id: int, files: list[dict]) -> list[int]:
 
 
 @router.callback_query(F.data.startswith('c:'))
-async def card_action(cb: CallbackQuery, bot: Bot, repo: Repo, rules, user: dict) -> None:
+async def card_action(cb: CallbackQuery, bot: Bot, repo: Repo, rules, cfg: Settings, user: dict) -> None:
     uid = user['tg_id']
     _, act, raw = cb.data.split(':')
     iid = int(raw)
@@ -217,7 +246,10 @@ async def card_action(cb: CallbackQuery, bot: Bot, repo: Repo, rules, user: dict
         else:
             repo.update_item(iid, status='archived', archived_at=now(), archived_by=uid)
     elif act == 'l' and item:
-        repo.set_remind(iid, None if item['remind_at'] else now() + REMIND_DEFAULT)
+        now_dt = datetime.now(ZoneInfo(cfg.timezone))
+        await cb.message.edit_reply_markup(reply_markup=remind_pick_kb(iid, now_dt))
+        await cb.answer()
+        return
 
     await cb.answer()
     await refresh_message(cb.message, repo, uid, rules)
@@ -227,12 +259,11 @@ async def card_action(cb: CallbackQuery, bot: Bot, repo: Repo, rules, user: dict
 async def open_item(cb: CallbackQuery, bot: Bot, repo: Repo, user: dict) -> None:
     uid = user['tg_id']
     iid = int(cb.data.split(':')[1])
-    ids = repo.list_ids('all', '', uid)
-    if iid not in ids:
+    if repo.get_item(iid) is None:
         await cb.answer('Запись не найдена', show_alert=True)
         return
     await cb.answer()
-    await open_view(cb.message, bot, repo, uid, 'all', '', ids.index(iid))
+    await open_view(cb.message, bot, repo, uid, 'item', str(iid))
 
 
 @router.callback_query(F.data.startswith(('rd:', 'rp:')))
@@ -250,6 +281,60 @@ async def read_cb(cb: CallbackQuery, bot: Bot, repo: Repo, user: dict) -> None:
     else:
         await cb.message.edit_text(text, reply_markup=kb)
     await cb.answer()
+
+
+@router.callback_query(F.data.startswith('r:'))
+async def remind_action(cb: CallbackQuery, bot: Bot, repo: Repo, rules, cfg: Settings, user: dict) -> None:
+    _, code, raw = cb.data.split(':')
+    uid = user['tg_id']
+    iid = int(raw)
+    item = repo.get_item(iid)
+    if item is None:
+        await cb.answer('Запись не найдена', show_alert=True)
+        return
+    if code == 'custom':
+        prompt = await bot.send_message(
+            cb.from_user.id,
+            'Пришли время: «завтра в 9», «через 2 часа», «12.03 14:00». /cancel — отмена',
+        )
+        repo.set_aux(uid, prompt.message_id)
+        repo.set_remind_input(uid, iid)
+        await cb.answer()
+        return
+
+    now_dt = datetime.now(ZoneInfo(cfg.timezone))
+    if code in ('off', 'done'):
+        repo.set_remind(iid, None)
+        status = '✓ Готово' if code == 'done' else 'Напоминание снято'
+    else:
+        if code == 'p10':
+            target = now_dt + timedelta(minutes=10)
+        elif code == 'p60':
+            target = now_dt + timedelta(hours=1)
+        elif code == 'p1h':
+            target = now_dt + timedelta(hours=1)
+        elif code == 'p3d':
+            target = now_dt + timedelta(days=3)
+        elif code == 'tm9':
+            target = (now_dt + timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0)
+        elif code == 'mon':
+            target = (now_dt + timedelta(days=(7 - now_dt.weekday()) % 7 or 7)).replace(
+                hour=9, minute=0, second=0, microsecond=0
+            )
+        else:
+            await cb.answer('Неизвестное действие', show_alert=True)
+            return
+        repo.set_remind(iid, int(target.timestamp()), 'manual', uid)
+        status = f"⏰ {fmt_ts(int(target.timestamp()))}"
+
+    await cb.answer(status[:190])
+
+    is_reminder = bool(cb.message and (cb.message.text or '').startswith('⏰ Напоминание'))
+    if is_reminder:
+        markup = None if code in ('off', 'done') else reminder_kb(iid)
+        await cb.message.edit_text(f"{cb.message.text}\n\n{status}", reply_markup=markup)
+    else:
+        await refresh_message(cb.message, repo, uid, rules)
 
 
 @router.callback_query(F.data.startswith('g:'))

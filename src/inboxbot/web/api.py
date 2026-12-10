@@ -11,6 +11,7 @@ from aiohttp import web
 
 from ..classify import apply_auto
 from ..items import create_text_item, fetch_link, spawn
+from ..reminders import presets
 from ..repo import Repo, now
 from ..ui import SECRET_CATEGORY, trunc
 from .keys import BOT, REPO, RULES, TZ, USER
@@ -27,7 +28,7 @@ FILE_TYPES = {
     'voice': 'audio/ogg',
     'audio': 'audio/mpeg',
 }
-PATCH_FIELDS = {'starred', 'archived', 'read', 'category', 'note', 'remind_in_days'}
+PATCH_FIELDS = {'starred', 'archived', 'read', 'category', 'note', 'remind_in_days', 'remind_at'}
 BULK_MAX = 100
 BULK_ACTIONS = {
     'star': {'starred': True},
@@ -67,6 +68,7 @@ def brief(repo: Repo, item: dict[str, Any], uid: int) -> dict[str, Any]:
         'files_count': len(repo.list_files(item['id'])) if item['kind'] == 'album' else 0,
         'has_text': bool(item['content']),
         'remind_at': item['remind_at'],
+        'remind_src': item['remind_src'],
     }
 
 
@@ -130,6 +132,22 @@ def _apply_patch(request: web.Request, iid: int, body: dict) -> None:
         repo.update_item(iid, starred=int(_bool(body, 'starred')))
     if 'read' in body:
         repo.set_read(iid, uid, _bool(body, 'read'))
+    if 'remind_at' in body:
+        value = body['remind_at']
+        if value is None:
+            repo.set_remind(iid, None)
+        elif isinstance(value, str):
+            try:
+                target = datetime.fromisoformat(value)
+            except ValueError as exc:
+                raise BadInput('remind_at: нужен ISO-формат времени') from exc
+            if target.tzinfo is None:
+                raise BadInput('remind_at: нужен часовой пояс')
+            if int(target.timestamp()) <= now():
+                raise BadInput('remind_at: время уже прошло')
+            repo.set_remind(iid, int(target.timestamp()), 'manual', uid)
+        else:
+            raise BadInput('remind_at: строка ISO или null')
     if 'remind_in_days' in body:
         days = body['remind_in_days']
         if days is None:
@@ -260,6 +278,7 @@ async def meta(request: web.Request) -> web.Response:
     repo: Repo = request.app[REPO]
     rules = request.app[RULES]
     user = request[USER]
+    now_dt = datetime.now(ZoneInfo(request.app[TZ]))
     counts = {c['name']: c['n'] for c in repo.category_counts()}
     stats = repo.stats(user['tg_id'])
     stats.pop('oldest', None)
@@ -274,6 +293,9 @@ async def meta(request: web.Request) -> web.Response:
                 {'name': c.name, 'n': counts.get(c.name, 0), 'icon': c.icon} for c in rules.categories
             ],
             'stats': stats,
+            'remind_presets': [
+                {'code': code, 'label': label, 'at': when.isoformat()} for code, label, when in presets(now_dt)
+            ],
         }
     )
 

@@ -79,6 +79,7 @@ function Card({ item, selecting, checked, onToggle }) {
     item.read && '👁',
     item.archived && '🗄',
     item.category && `📂 ${item.category}${SOURCE_LABEL[item.category_source] || ''}`,
+    item.remind_at && '⏰',
   ].filter(Boolean);
   const body = html`
     ${item.preview_kind === 'photo' ? html`<${Thumb} id=${item.id} />` : null}
@@ -295,6 +296,7 @@ function ItemView({ id, meta, reload }) {
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
+  const [remindOpen, setRemindOpen] = useState(false);
   const back = useCallback(() => { location.hash = lastListHash; }, []);
   useBackButton(back);
 
@@ -336,12 +338,30 @@ function ItemView({ id, meta, reload }) {
           onClick=${() => patch({ starred: !item.starred })}>${item.starred ? '★' : '☆'}</button>
         <button class=${item.read ? 'on' : ''} title=${item.read ? 'Прочитано' : 'Не прочитано'} aria-label="Прочитано"
           onClick=${() => patch({ read: !item.read })}>${item.read ? '✓' : '👁'}</button>
-        <button title="Напоминание на 3 дня" aria-label="Напоминание"
-          onClick=${() => patch({ remind_in_days: item.remind_at ? null : 3 })}>${item.remind_at ? '⏰✕' : '⏰'}</button>
+        <button class=${item.remind_at ? 'on' : ''} title="Напоминание" aria-label="Напоминание"
+          onClick=${() => setRemindOpen(v => !v)}>⏰</button>
         <button title=${item.archived ? 'Вернуть из архива' : 'В архив'} aria-label="Архив"
           onClick=${() => patch({ archived: !item.archived })}>${item.archived ? '↩' : '🗄'}</button>
         ${item.can_delete ? html`<button class="danger" title="Удалить" aria-label="Удалить" onClick=${remove}>🗑</button>` : null}
       </div>
+
+      ${remindOpen ? html`
+        <div class="field">Напоминание
+          ${item.remind_at
+            ? html`<small>${new Date(item.remind_at * 1000).toLocaleString()}${item.remind_src === 'text' ? ' · из текста' : ''}</small>`
+            : null}
+          <div class="actions">
+            ${(meta.remind_presets || []).map(p => html`
+              <button onClick=${() => { patch({ remind_at: p.at }); setRemindOpen(false); }}>${p.label}</button>`)}
+          </div>
+          <input type="datetime-local" onChange=${e => {
+            if (!e.target.value) return;
+            patch({ remind_at: new Date(e.target.value).toISOString() });
+            setRemindOpen(false);
+          }} />
+          ${item.remind_at ? html`
+            <button class="danger" onClick=${() => patch({ remind_at: null })}>Снять напоминание</button>` : null}
+        </div>` : null}
 
       <label class="field">Категория
         <select onChange=${e => patch({ category: e.target.value || null })}>

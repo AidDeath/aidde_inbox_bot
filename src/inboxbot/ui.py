@@ -1,6 +1,7 @@
 import html
 import re
 import time
+from datetime import datetime, timedelta
 from datetime import datetime
 from typing import Any
 
@@ -10,6 +11,7 @@ from aiogram.types import InlineKeyboardButton as Btn
 from aiogram.types import InlineKeyboardMarkup
 
 from .fetch import reading_minutes
+from .reminders import presets
 from .repo import Repo
 
 KIND_ICON = {
@@ -69,6 +71,8 @@ def mode_label(mode: str, arg: str) -> str:
         return f'🔎 «{esc(trunc(arg, 40))}»'
     if mode == 'cat':
         return f'📂 {esc(arg)}'
+    if mode == 'item':
+        return '📌 Запись'
     return MODE_LABEL.get(mode, mode)
 
 
@@ -127,7 +131,8 @@ def card_text(item: dict, read: bool, adder: str, head: str, files: int = 0, ico
     if item['status'] == 'archived':
         footer.append('🗄 в архиве')
     if item['remind_at']:
-        footer.append(f"⏰ {fmt_ts(item['remind_at'])}")
+        src = ' (из текста)' if item['remind_src'] == 'text' else ''
+        footer.append(f"⏰ {fmt_ts(item['remind_at'])}{src}")
     if footer:
         lines += ['', ' · '.join(footer)]
     return '\n'.join(lines)
@@ -176,6 +181,33 @@ def picker_kb(iid: int, names: list[str]) -> InlineKeyboardMarkup:
         )
     rows.append([Btn(text='Сбросить', callback_data=f'g:{iid}:-1'), Btn(text='« Назад', callback_data=f'c:x:{iid}')])
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def remind_pick_kb(iid: int, now: datetime) -> InlineKeyboardMarkup:
+    buttons = [Btn(text=label, callback_data=f'r:{code}:{iid}') for code, label, _ in presets(now)]
+    rows = [buttons[0:2], buttons[2:4]]
+    rows.append([Btn(text='🕓 Своё время', callback_data=f'r:custom:{iid}')])
+    rows.append([Btn(text='✕ Снять', callback_data=f'r:off:{iid}'), Btn(text='« Назад', callback_data=f'c:x:{iid}')])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def reminder_text(item: dict, adder: str) -> str:
+    meta = ' · '.join(x for x in (item['domain'], f'добавил {esc(adder)}') if x)
+    return f"⏰ <b>Напоминание</b>\n\n<b>{esc(trunc(item['title'], 150))}</b>\n{meta}"
+
+
+def reminder_kb(iid: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [Btn(text='Открыть', callback_data=f'o:{iid}')],
+            [
+                Btn(text='+10 мин', callback_data=f'r:p10:{iid}'),
+                Btn(text='+1 ч', callback_data=f'r:p60:{iid}'),
+                Btn(text='Завтра', callback_data=f'r:tm9:{iid}'),
+            ],
+            [Btn(text='✓ Готово', callback_data=f'r:done:{iid}')],
+        ]
+    )
 
 
 def confirm_kb(iid: int) -> InlineKeyboardMarkup:

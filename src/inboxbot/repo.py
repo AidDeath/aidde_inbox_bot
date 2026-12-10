@@ -147,8 +147,11 @@ class Repo:
             'GROUP BY category ORDER BY n DESC, category'
         )
 
-    def set_remind(self, iid: int, ts: int | None) -> None:
-        self.c.execute('UPDATE items SET remind_at=? WHERE id=?', (ts, iid))
+    def set_remind(self, iid: int, ts: int | None, src: str | None = None, by: int | None = None) -> None:
+        if ts is None:
+            self.c.execute('UPDATE items SET remind_at=NULL, remind_src=NULL, remind_by=NULL WHERE id=?', (iid,))
+        else:
+            self.c.execute('UPDATE items SET remind_at=?, remind_src=?, remind_by=? WHERE id=?', (ts, src, by, iid))
 
     def due_reminders(self, ts: int) -> list[dict[str, Any]]:
         return self._rows('SELECT * FROM items WHERE remind_at IS NOT NULL AND remind_at<=?', (ts,))
@@ -201,6 +204,11 @@ class Repo:
         elif mode == 'cat':
             sql = 'SELECT id FROM items WHERE category=? ORDER BY created_at DESC, id DESC'
             args = (arg,)
+        elif mode == 'item':
+            try:
+                return [int(arg)] if self.get_item(int(arg)) else []
+            except ValueError:
+                return []
         else:
             return []
         return [r[0] for r in self.c.execute(sql, args).fetchall()]
@@ -264,3 +272,6 @@ class Repo:
 
     def set_edit(self, uid: int, iid: int | None) -> None:
         self.c.execute('UPDATE views SET edit_item=? WHERE user_id=?', (iid, uid))
+
+    def set_remind_input(self, uid: int, iid: int | None) -> None:
+        self.c.execute('UPDATE views SET remind_item=? WHERE user_id=?', (iid, uid))
