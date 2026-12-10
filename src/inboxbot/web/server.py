@@ -1,3 +1,4 @@
+import hashlib
 import logging
 from pathlib import Path
 
@@ -17,6 +18,15 @@ WEBAPP_DIR = Path(__file__).resolve().parent.parent / 'webapp'
 MAX_BODY = 64 * 1024
 REQUESTS_PER_MINUTE = 120
 PUBLIC_PATHS = {'/api/health'}
+ASSETS = ('index.html', 'app.js', 'api.js', 'style.css')
+
+
+def _assets_version() -> str:
+    stamps = []
+    for name in ASSETS:
+        st = (WEBAPP_DIR / name).stat()
+        stamps.append(f'{name}:{st.st_size}:{int(st.st_mtime)}')
+    return hashlib.sha1('|'.join(stamps).encode()).hexdigest()[:10]
 
 
 def create_app(
@@ -61,10 +71,19 @@ def create_app(
             {'tg_id': user['tg_id'], 'name': user['name'], 'username': user['username'], 'role': user['role']}
         )
 
-    async def index(_: web.Request) -> web.FileResponse:
-        return web.FileResponse(WEBAPP_DIR / 'index.html')
+    async def index(_: web.Request) -> web.Response:
+        html = (WEBAPP_DIR / 'index.html').read_text(encoding='utf-8')
+        return web.Response(text=html.replace('__V__', _assets_version()), content_type='text/html')
 
-    app = web.Application(middlewares=[auth], client_max_size=MAX_BODY)
+    @web.middleware
+    async def no_stale_cache(request: web.Request, handler):
+        resp = await handler(request)
+        if not request.path.startswith('/api/') and resp.status < 400:
+            # Статика должна перепроверяться: иначе Telegram держит старый app.js.
+            resp.headers.setdefault('Cache-Control', 'no-cache')
+        return resp
+
+    app = web.Application(middlewares=[no_stale_cache, auth], client_max_size=MAX_BODY)
     app[REPO] = repo
     app[BOT] = bot
     app[RULES] = rules or load_rules()

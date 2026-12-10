@@ -217,3 +217,19 @@ def test_bot_card_buttons_are_icons_only():
     labels = [b.text for row in kb.inline_keyboard for b in row]
     assert labels, 'кнопки не отрисованы'
     assert all(len(b) <= 3 for b in labels), labels
+
+
+def test_webapp_assets_are_versioned_and_not_cached_stale(repo):
+    async def scenario():
+        async with TestClient(TestServer(create_app(repo, TOKEN))) as client:
+            resp = await client.get('/')
+            html = await resp.text()
+            assert '__V__' not in html
+            assert 'app.js?v=' in html and 'style.css?v=' in html
+            assert resp.headers['Cache-Control'] == 'no-cache'
+
+            js = await client.get('/app.js')
+            assert js.status == 200
+            assert js.headers['Cache-Control'] == 'no-cache'
+
+    asyncio.run(scenario())
