@@ -10,15 +10,15 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import Message, ReactionTypeEmoji
 
 from ..classify import apply_auto, hashtag_category
-from ..locks import UNLOCK_TTL, hash_password, is_valid_pin, verify_password
+from ..locks import hash_password, is_valid_pin, verify_password
 from ..config import Settings
 from ..items import create_text_item, fetch_link, spawn
 from ..ocr import ocr_item
 from ..reminders import parse_reminder
 from ..transcribe import MAX_SECONDS, transcribe_item
 from ..repo import Repo
-from ..ui import ago, esc, fmt_ts, refresh_stored, trunc
-from .browse import drop_aux
+from ..ui import ago, esc, fmt_ts, read_page, refresh_stored, trunc
+from .browse import drop_aux, send_album
 
 log = logging.getLogger(__name__)
 router = Router(name='capture')
@@ -146,8 +146,24 @@ async def apply_lock_input(
         if not verify_password(pin, item['password_hash']):
             await message.answer('Неверный PIN-код.')
             return
-        repo.unlock(iid, uid, UNLOCK_TTL)
+        await reveal_once(message, bot, repo, item)
+        await refresh_stored(bot, repo, uid, rules)
+        return
     await refresh_stored(bot, repo, uid, rules)
+
+
+async def reveal_once(message: Message, bot: Bot, repo: Repo, item: dict) -> None:
+    """Показывает содержимое один раз. Ничего не запоминает: следующий показ снова спросит PIN."""
+    if item['kind'] == 'album' and repo.list_files(item['id']):
+        await send_album(bot, message.chat.id, repo.list_files(item['id']))
+    elif item['content']:
+        text, kb = read_page(item, 0)
+        await message.answer(text, reply_markup=kb)
+    elif item['file_id']:
+        await getattr(bot, f"send_{item['kind']}")(message.chat.id, item['file_id'])
+    else:
+        body = (item['note'] or item['description'] or '').strip()
+        await message.answer(esc(trunc(body, 3500)) or 'Содержимого нет.')
 
 
 async def apply_remind_input(

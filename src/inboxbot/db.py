@@ -87,13 +87,6 @@ CREATE TABLE IF NOT EXISTS sessions (
     last_seen  INTEGER NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS unlocks (
-    item_id INTEGER NOT NULL,
-    user_id INTEGER NOT NULL,
-    until   INTEGER NOT NULL,
-    PRIMARY KEY (item_id, user_id)
-);
-
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -162,3 +155,5 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
             if name not in have:
                 conn.execute(f'ALTER TABLE {table} ADD COLUMN {name} {decl}')
     conn.execute('CREATE INDEX IF NOT EXISTS items_category ON items(category)')
+    # Разблокировка больше не хранится: старые записи не нужны.
+    conn.execute('DROP TABLE IF EXISTS unlocks')

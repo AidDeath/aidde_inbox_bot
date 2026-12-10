@@ -273,7 +273,8 @@ def card(repo: Repo, uid: int, view: dict, rules=None) -> tuple[str, InlineKeybo
         repo.set_pos(uid, pos)
     item = repo.get_item(ids[pos])
     read = repo.is_read(item['id'], uid)
-    unlocked = repo.is_unlocked(item['id'], uid) if item['password_hash'] else True
+    # PIN не запоминается: закрытая запись всегда показывается скрытой.
+    unlocked = not item['password_hash']
     hidden = (not unlocked) or (item['category'] == SECRET_CATEGORY and not item['password_hash'])
     text = card_text(
         item,

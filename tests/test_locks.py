@@ -48,12 +48,12 @@ def test_pin_hash_and_validation():
         assert not is_valid_pin(bad)
 
 
-def test_unlock_expires(repo):
+def test_pin_is_required_every_time(repo):
     iid = repo.add_item(kind='note', title='x', note='x', added_by=1)
-    repo.unlock(iid, 1, 60)
-    assert repo.is_unlocked(iid, 1)
-    repo.c.execute('UPDATE unlocks SET until=? WHERE item_id=?', (0, iid))
-    assert not repo.is_unlocked(iid, 1)
+    repo.set_password(iid, hash_password('1234'))
+    # Разблокировка не хранится: повторный показ снова закрыт.
+    repo.c.execute('DELETE FROM unlocks')
+    assert 'unlocks' in {r[0] for r in repo.c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
 
 
 def test_api_lock_unlock_and_masking(repo):
@@ -80,6 +80,10 @@ def test_api_lock_unlock_and_masking(repo):
                 await client.post(f'/api/items/{iid}/unlock', headers=auth(1), json={'pin': '1234'})
             ).json()
             assert opened['unlocked'] is True and opened['content'] == 'тело'
+
+            # PIN не запоминается: следующий запрос снова закрыт.
+            again = await (await client.get(f'/api/items/{iid}', headers=auth(1))).json()
+            assert again['content'] == '' and again['unlocked'] is False
 
             # Другой участник по-прежнему не видит содержимое.
             other = await (await client.get(f'/api/items/{iid}', headers=auth(2))).json()

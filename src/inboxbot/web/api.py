@@ -11,7 +11,7 @@ from aiohttp import web
 
 from ..classify import apply_auto
 from ..items import create_text_item, fetch_link, spawn
-from ..locks import UNLOCK_TTL, hash_password, is_valid_pin, verify_password
+from ..locks import hash_password, is_valid_pin, verify_password
 from ..reminders import presets
 from ..repo import Repo, now
 from ..ui import SECRET_CATEGORY, trunc
@@ -50,9 +50,9 @@ def err(status: int, message: str) -> web.Response:
 
 
 def _visibility(repo: Repo, item: dict[str, Any], uid: int) -> tuple[bool, bool]:
+    # Разблокировка не сохраняется: содержимое отдаётся только в ответе на верный PIN.
     locked = bool(item['password_hash'])
-    unlocked = repo.is_unlocked(item['id'], uid) if locked else True
-    return locked, unlocked
+    return locked, not locked
 
 
 def brief(repo: Repo, item: dict[str, Any], uid: int) -> dict[str, Any]:
@@ -90,8 +90,10 @@ def _preview_kind(repo: Repo, item: dict[str, Any]) -> str:
     return item['kind']
 
 
-def full(repo: Repo, item: dict[str, Any], uid: int, is_owner: bool) -> dict[str, Any]:
+def full(repo: Repo, item: dict[str, Any], uid: int, is_owner: bool, reveal: bool = False) -> dict[str, Any]:
     data = brief(repo, item, uid)
+    if reveal:
+        data['unlocked'] = True
     if data['locked'] and not data['unlocked']:
         data.update({'description': '', 'note': '', 'content': '', 'image_url': None, 'url': None, 'files': []})
         return data
@@ -302,9 +304,10 @@ async def unlock_item(request: web.Request) -> web.Response:
     pin = str((body or {}).get('pin', ''))
     if not verify_password(pin, item['password_hash']):
         return err(403, 'неверный PIN-код')
-    repo.unlock(item['id'], request[USER]['tg_id'], UNLOCK_TTL)
     updated = repo.get_item(item['id'])
-    return web.json_response(full(repo, updated, request[USER]['tg_id'], request[USER]['role'] == 'owner'))
+    return web.json_response(
+        full(repo, updated, request[USER]['tg_id'], request[USER]['role'] == 'owner', reveal=True)
+    )
 
 
 def _can_manage(user: dict, item: dict) -> bool:

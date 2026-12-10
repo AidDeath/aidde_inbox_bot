@@ -180,19 +180,9 @@ class Repo:
 
     def set_password(self, iid: int, stored: str) -> None:
         self.c.execute('UPDATE items SET password_hash=? WHERE id=?', (stored, iid))
-        self.c.execute('DELETE FROM unlocks WHERE item_id=?', (iid,))
 
     def clear_password(self, iid: int) -> None:
         self.c.execute('UPDATE items SET password_hash=NULL WHERE id=?', (iid,))
-        self.c.execute('DELETE FROM unlocks WHERE item_id=?', (iid,))
-
-    def unlock(self, iid: int, uid: int, ttl: int) -> None:
-        self.c.execute(
-            'INSERT OR REPLACE INTO unlocks (item_id, user_id, until) VALUES (?,?,?)', (iid, uid, now() + ttl)
-        )
-
-    def is_unlocked(self, iid: int, uid: int) -> bool:
-        return self._row('SELECT 1 FROM unlocks WHERE item_id=? AND user_id=? AND until>?', (iid, uid, now())) is not None
 
     def set_lock_input(self, uid: int, iid: int | None, mode: str | None) -> None:
         self.c.execute('UPDATE views SET lock_item=?, lock_mode=? WHERE user_id=?', (iid, mode, uid))

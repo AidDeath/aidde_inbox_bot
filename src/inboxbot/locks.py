@@ -3,7 +3,6 @@ import hmac
 import secrets
 
 SCRYPT = {'n': 2**14, 'r': 8, 'p': 1, 'dklen': 32}
-UNLOCK_TTL = 15 * 60
 PIN_LENGTH = 4
 
 
