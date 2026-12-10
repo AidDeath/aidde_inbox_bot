@@ -198,11 +198,17 @@ class Repo:
         elif mode == 'all':
             sql, args = "SELECT id FROM items WHERE status='inbox' ORDER BY created_at DESC, id DESC", ()
         elif mode == 'star':
-            sql, args = 'SELECT id FROM items WHERE starred=1 ORDER BY created_at DESC, id DESC', ()
+            sql, args = (
+                "SELECT id FROM items WHERE starred=1 AND status='inbox' ORDER BY created_at DESC, id DESC",
+                (),
+            )
         elif mode == 'archive':
             sql, args = "SELECT id FROM items WHERE status='archived' ORDER BY archived_at DESC, id DESC", ()
         elif mode == 'cat':
-            sql = 'SELECT id FROM items WHERE category=? ORDER BY created_at DESC, id DESC'
+            sql = (
+                'SELECT id FROM items WHERE category=? '
+                "ORDER BY (status='archived'), created_at DESC, id DESC"
+            )
             args = (arg,)
         elif mode == 'item':
             try:

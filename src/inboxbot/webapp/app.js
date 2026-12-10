@@ -423,10 +423,16 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (!meta || parseListHash(location.hash)) return;
-    if (location.hash && location.hash !== '#/' && location.hash !== '#') return;
+    if (!meta) return;
+    const hash = location.hash;
+    if (hash.startsWith('#/item/') || hash === '#/new' || hash === '#/stats') return;
+    const current = parseListHash(hash);
+    if (current && current.mode !== 'inbox') return;
+    // При запуске: нет непрочитанного — сразу «Все», даже если адрес сохранён со «Входящих».
     const mode = Number(meta.stats?.unread_me || 0) > 0 ? 'inbox' : 'all';
-    history.replaceState(null, '', listHash({ mode, arg: '' }));
+    const target = listHash({ mode, arg: '' });
+    if (target === hash) return;
+    history.replaceState(null, '', target);
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   }, [meta]);
 

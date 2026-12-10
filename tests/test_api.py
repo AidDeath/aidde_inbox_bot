@@ -252,3 +252,16 @@ def test_meta_categories_carry_icons(repo):
             assert by_name['Секреты'] == '🔒'
 
     asyncio.run(scenario())
+
+
+def test_star_hides_archived_and_category_shows_archived_last(repo):
+    a = repo.add_item(kind='note', title='a', note='a', added_by=1)
+    b = repo.add_item(kind='note', title='b', note='b', added_by=1)
+    repo.update_item(a, starred=1)
+    repo.update_item(b, starred=1)
+    repo.update_item(b, status='archived', archived_at=2, archived_by=1)
+    assert repo.list_ids('star', '', 1) == [a]
+
+    repo.set_category(a, 'Фильмы', 'manual')
+    repo.set_category(b, 'Фильмы', 'manual')
+    assert repo.list_ids('cat', 'Фильмы', 1) == [a, b]
