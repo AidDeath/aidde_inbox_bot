@@ -26,7 +26,7 @@ WEB_LINK_TTL = 10 * 60
 def create_web_link(repo: Repo, cfg: Settings, uid: int) -> str:
     token = secrets.token_urlsafe(24)
     repo.create_login_token(hashlib.sha256(token.encode()).hexdigest(), uid, WEB_LINK_TTL)
-    base = versioned_url(cfg.miniapp_url).split('?')[0]
+    base = versioned_url(cfg.miniapp_url).split('?')[0].rstrip('/')
     return f'{base}/auth/{token}'
 
 HELP = """📥 <b>Инбокс</b>

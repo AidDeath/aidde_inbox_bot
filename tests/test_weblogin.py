@@ -88,3 +88,19 @@ def test_web_link_points_to_funnel(repo):
     link = create_web_link(repo, cfg, 1)
     assert link.startswith('https://example.ts.net/auth/')
     assert '?v=' not in link
+
+
+def test_web_link_tolerates_trailing_slash(repo):
+    from inboxbot.config import Settings
+    from inboxbot.handlers.admin import create_web_link
+
+    cfg = Settings(bot_token='x', miniapp_url='https://example.ts.net/')
+    link = create_web_link(repo, cfg, 1)
+    assert '//auth/' not in link.replace('https://', '')
+    assert link.count('/auth/') == 1
+
+
+def test_versioned_url_strips_trailing_slash():
+    from inboxbot.web.server import versioned_url
+
+    assert versioned_url('https://example.ts.net/').startswith('https://example.ts.net?v=')

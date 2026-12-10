@@ -176,5 +176,6 @@ def versioned_url(base: str) -> str:
     """Добавляет версию к адресу Mini App, чтобы Telegram не показывал старую страницу из кеша."""
     if not base:
         return base
+    base = base.rstrip('/')
     sep = '&' if '?' in base else '?'
     return f'{base}{sep}v={assets_version()}'
