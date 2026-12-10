@@ -1,4 +1,5 @@
 export const tg = window.Telegram?.WebApp;
+export const inTelegram = Boolean(tg?.initData);
 const initData = tg?.initData || '';
 
 export async function api(path, { method = 'GET', body } = {}) {
@@ -27,13 +28,17 @@ export async function fileUrl(id, n = 0) {
 }
 
 export function notify(message) {
-  if (tg?.showAlert) tg.showAlert(message);
+  if (inTelegram && tg?.showAlert) tg.showAlert(message);
   else alert(message);
 }
 
 export function confirmAsync(message) {
+  if (!inTelegram) return Promise.resolve(confirm(message));
   return new Promise(resolve => {
-    if (tg?.showConfirm) tg.showConfirm(message, resolve);
-    else resolve(confirm(message));
+    try {
+      tg.showConfirm(message, resolve);
+    } catch (e) {
+      resolve(confirm(message));
+    }
   });
 }

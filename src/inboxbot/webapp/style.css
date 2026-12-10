@@ -231,3 +231,13 @@ input[type='datetime-local'] {
 
 .login { padding: 48px 20px; line-height: 1.6; }
 .login .btn { margin-top: 12px; }
+
+.backbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  padding: 6px 8px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--secondary);
+}
+.backbar button { padding: 6px 12px; }

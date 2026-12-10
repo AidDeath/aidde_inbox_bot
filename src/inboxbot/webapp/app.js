@@ -1,7 +1,7 @@
 import { h, render } from 'preact';
 import { useState, useEffect, useCallback } from 'preact/hooks';
 import htm from 'htm';
-import { api, fileUrl, tg, notify, confirmAsync } from './api.js';
+import { api, fileUrl, tg, inTelegram, notify, confirmAsync } from './api.js';
 
 const html = htm.bind(h);
 
@@ -517,15 +517,26 @@ function App() {
   if (!meta) return html`<div class="notice">Загрузка…</div>`;
 
   const match = hash.match(/^#\/item\/(\d+)/);
-  if (match) return html`<${ItemView} id=${Number(match[1])} meta=${meta} reload=${reload} />`;
-  if (hash === '#/new') return html`<${NewItem} />`;
-  if (hash === '#/stats') return html`<${Stats} />`;
-  const view = parseListHash(hash) || { mode: 'inbox', arg: '' };
-  const onView = next => {
-    const h = listHash(next);
-    if (h !== location.hash) location.hash = h;
-  };
-  return html`<${Feed} meta=${meta} reload=${reload} view=${view} onView=${onView} />`;
+  const sub = Boolean(match) || hash === '#/new' || hash === '#/stats';
+  let screen;
+  if (match) screen = html`<${ItemView} id=${Number(match[1])} meta=${meta} reload=${reload} />`;
+  else if (hash === '#/new') screen = html`<${NewItem} />`;
+  else if (hash === '#/stats') screen = html`<${Stats} />`;
+  else {
+    const view = parseListHash(hash) || { mode: 'inbox', arg: '' };
+    const onView = next => {
+      const h = listHash(next);
+      if (h !== location.hash) location.hash = h;
+    };
+    screen = html`<${Feed} meta=${meta} reload=${reload} view=${view} onView=${onView} />`;
+  }
+  // В браузере нет кнопки Telegram, поэтому возврат нужен свой.
+  if (!inTelegram && sub) {
+    return html`<div class="backbar">
+      <button onClick=${() => { location.hash = lastListHash || '#/'; }}>← Назад</button>
+    </div>${screen}`;
+  }
+  return screen;
 }
 
 render(html`<${App} />`, document.getElementById('app'));
