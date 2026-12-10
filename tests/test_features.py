@@ -186,3 +186,24 @@ def test_bare_link_still_gets_page_title(repo, monkeypatch):
     monkeypatch.setattr(items, 'fetch_preview', fake_preview)
     asyncio.run(items.fetch_link(repo, load_rules(), item['id']))
     assert repo.get_item(item['id'])['title'] == 'Страница сайта'
+
+
+def test_link_first_line_keeps_page_title(repo, monkeypatch):
+    from inboxbot import items
+    from inboxbot.fetch import Preview
+
+    item, _ = create_text_item(repo, load_rules(), 1, 'https://example.com/a\nкомментарий к ссылке')
+    assert item['title'] == 'https://example.com/a'
+
+    async def fake_preview(url):
+        return Preview(title='Заголовок страницы', description='', content='', domain='example.com')
+
+    monkeypatch.setattr(items, 'fetch_preview', fake_preview)
+    asyncio.run(items.fetch_link(repo, load_rules(), item['id']))
+    assert repo.get_item(item['id'])['title'] == 'Заголовок страницы'
+    assert repo.get_item(item['id'])['note'].endswith('комментарий к ссылке')
+
+
+def test_link_first_line_with_trailing_text(repo):
+    item, _ = create_text_item(repo, load_rules(), 1, 'https://example.com/b — интересно')
+    assert item['title'] == 'https://example.com/b'

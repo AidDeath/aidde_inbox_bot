@@ -24,17 +24,21 @@ def create_text_item(repo: Repo, rules: Rules, uid: int, text: str) -> tuple[dic
         existing = repo.get_item_by_hash(url_hash(url))
         if existing:
             return existing, False
-        # Заголовок — текст сообщения без самой ссылки; URL остаётся запасным вариантом.
+        # Если ссылка стоит первой строкой, заголовком станет название страницы.
+        # Если сначала идёт текст, заголовком остаётся он.
+        first_line = text.strip().splitlines()[0] if text.strip() else ''
+        link_first = any(first_line.startswith(u) for u in urls)
         body = text
         for found in urls:
             body = body.replace(found, ' ')
         own = ' '.join(body.split())
+        title = url if link_first or not own else trunc(own.splitlines()[0], 120)
         iid = repo.add_item(
             kind='link',
             url=url,
             url_hash=url_hash(url),
             domain=domain_of(url),
-            title=trunc(own.splitlines()[0], 120) if own else url,
+            title=title,
             note=text,
             added_by=uid,
         )
