@@ -193,7 +193,7 @@ class Repo:
             )
             args: tuple = (uid,)
         elif mode == 'all':
-            sql, args = 'SELECT id FROM items ORDER BY created_at DESC, id DESC', ()
+            sql, args = "SELECT id FROM items WHERE status='inbox' ORDER BY created_at DESC, id DESC", ()
         elif mode == 'star':
             sql, args = 'SELECT id FROM items WHERE starred=1 ORDER BY created_at DESC, id DESC', ()
         elif mode == 'archive':

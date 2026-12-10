@@ -12,7 +12,7 @@ from aiohttp import web
 from ..classify import apply_auto
 from ..items import create_text_item, fetch_link, spawn
 from ..repo import Repo, now
-from ..ui import trunc
+from ..ui import SECRET_CATEGORY, trunc
 from .keys import BOT, REPO, RULES, TZ, USER
 
 MODES = {'inbox', 'all', 'star', 'archive', 'cat', 'search'}
@@ -54,7 +54,7 @@ def brief(repo: Repo, item: dict[str, Any], uid: int) -> dict[str, Any]:
         'title': item['title'],
         'url': item['url'],
         'domain': item['domain'],
-        'snippet': trunc(item['description'] or item['note'], 240),
+        'snippet': '' if item['category'] == SECRET_CATEGORY else trunc(item['description'] or item['note'], 240),
         'created_at': item['created_at'],
         'added_by': repo.user_name(item['added_by']),
         'starred': bool(item['starred']),

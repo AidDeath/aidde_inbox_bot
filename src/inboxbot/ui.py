@@ -24,6 +24,7 @@ KIND_ICON = {
     'animation': '🎞',
     'album': '🖼',
 }
+SECRET_CATEGORY = 'Секреты'
 SOURCE_LABEL = {'rule': ' (авто)', 'model': ' (авто)', 'hashtag': ' (хэштег)'}
 MODE_LABEL = {'inbox': '📥 Входящие', 'all': '📚 Все', 'star': '⭐ Избранное', 'archive': '🗄 Архив'}
 UNITS = {'h': 3600, 'ч': 3600, 'd': 86400, 'д': 86400, 'w': 604800, 'н': 604800}
@@ -103,14 +104,17 @@ def card_text(item: dict, read: bool, adder: str, head: str, files: int = 0) -> 
     meta.append(ago(item['created_at']))
     lines.append(' · '.join(meta))
 
-    if item['description']:
-        lines += ['', f"<i>{esc(trunc(item['description'], 400))}</i>"]
-    note = (item['note'] or '').strip()
-    if note and note != (item['url'] or ''):
-        if item['kind'] == 'note':
-            lines += ['', esc(trunc(note, 800))]
-        else:
-            lines += ['', '💬 ' + esc(trunc(note, 300))]
+    if item['category'] == SECRET_CATEGORY:
+        lines += ['', '🔒 Содержимое скрыто, открой заметку']
+    else:
+        if item['description']:
+            lines += ['', f"<i>{esc(trunc(item['description'], 400))}</i>"]
+        note = (item['note'] or '').strip()
+        if note and note != (item['url'] or ''):
+            if item['kind'] == 'note':
+                lines += ['', esc(trunc(note, 800))]
+            else:
+                lines += ['', '💬 ' + esc(trunc(note, 300))]
 
     footer = []
     if item['category']:

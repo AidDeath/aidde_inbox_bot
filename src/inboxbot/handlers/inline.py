@@ -16,7 +16,10 @@ async def on_inline(query: InlineQuery, repo: Repo, user: dict) -> None:
         item = repo.get_item(iid)
         if item is None:
             continue
-        body = item['url'] or item['note'] or item['title']
+        if item['category'] == 'Секреты':
+            body = f"🔒 {item['title']}"
+        else:
+            body = item['url'] or item['note'] or item['title']
         results.append(
             InlineQueryResultArticle(
                 id=str(iid),

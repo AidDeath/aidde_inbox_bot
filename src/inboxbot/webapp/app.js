@@ -17,6 +17,18 @@ const KIND_ICON = {
 };
 const SOURCE_LABEL = { rule: ' (авто)', model: ' (авто)', hashtag: ' (хэштег)' };
 const PAGE = 20;
+const MODE_NAMES = [...MODES.map(([mode]) => mode), 'cat', 'search'];
+let lastListHash = '#/list/inbox/';
+
+function listHash(view) {
+  return `#/list/${view.mode}/${encodeURIComponent(view.arg || '')}`;
+}
+
+function parseListHash(hash) {
+  const m = hash.match(/^#\/list\/([a-z]+)\/(.*)$/);
+  if (!m || !MODE_NAMES.includes(m[1])) return null;
+  return { mode: m[1], arg: decodeURIComponent(m[2]) };
+}
 
 function ago(ts) {
   const d = Date.now() / 1000 - ts;
@@ -82,8 +94,7 @@ function Card({ item, selecting, checked, onToggle }) {
   return html`<a class="card ${item.read ? 'read' : ''}" href="#/item/${item.id}">${body}</a>`;
 }
 
-function Feed({ meta, reload }) {
-  const [view, setView] = useState({ mode: 'inbox', arg: '' });
+function Feed({ meta, reload, view, onView }) {
   const [query, setQuery] = useState('');
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
@@ -104,13 +115,17 @@ function Feed({ meta, reload }) {
     }
   }, []);
 
-  useEffect(() => { load(view, 0); setSelected(new Set()); }, [view.mode, view.arg]);
+  useEffect(() => {
+    lastListHash = listHash(view);
+    load(view, 0);
+    setSelected(new Set());
+  }, [view.mode, view.arg]);
 
   const refreshAll = () => { reload(); load(view, 0); };
 
   const search = e => {
     e.preventDefault();
-    if (query.trim()) setView({ mode: 'search', arg: query.trim() });
+    if (query.trim()) onView({ mode: 'search', arg: query.trim() });
   };
 
   const toggle = id => {
@@ -146,12 +161,12 @@ function Feed({ meta, reload }) {
       </div>
       <nav class="tabs">
         ${MODES.map(([mode, label]) => html`
-          <button class=${view.mode === mode ? 'on' : ''} onClick=${() => setView({ mode, arg: '' })}>${label}</button>`)}
+          <button class=${view.mode === mode ? 'on' : ''} onClick=${() => onView({ mode, arg: '' })}>${label}</button>`)}
       </nav>
       <nav class="chips-row">
         ${meta.categories.filter(c => c.n > 0).map(c => html`
           <button class=${view.mode === 'cat' && view.arg === c.name ? 'on' : ''}
-            onClick=${() => setView({ mode: 'cat', arg: c.name })}>📂 ${c.name} ${c.n}</button>`)}
+            onClick=${() => onView({ mode: 'cat', arg: c.name })}>📂 ${c.name} ${c.n}</button>`)}
       </nav>
     </header>
     <main class=${selecting && selected.size ? 'has-bulk' : ''}>
@@ -180,7 +195,8 @@ function Feed({ meta, reload }) {
 function NewItem() {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  useBackButton(useCallback(() => { location.hash = '#/'; }, []));
+  const back = useCallback(() => { location.hash = lastListHash; }, []);
+  useBackButton(back);
 
   const save = async () => {
     if (!text.trim() || busy) return;
@@ -217,7 +233,8 @@ function Bars({ data }) {
 function Stats() {
   const [s, setS] = useState(null);
   const [error, setError] = useState('');
-  useBackButton(useCallback(() => { location.hash = '#/'; }, []));
+  const back = useCallback(() => { location.hash = lastListHash; }, []);
+  useBackButton(back);
   useEffect(() => { api('/api/stats').then(setS).catch(e => setError(e.message)); }, []);
   if (error) return html`<div class="notice">${error}</div>`;
   if (!s) return html`<div class="notice">Загрузка…</div>`;
@@ -278,7 +295,8 @@ function ItemView({ id, meta, reload }) {
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
-  useBackButton(useCallback(() => { location.hash = '#/'; }, []));
+  const back = useCallback(() => { location.hash = lastListHash; }, []);
+  useBackButton(back);
 
   useEffect(() => {
     api(`/api/items/${id}`).then(setItem).catch(e => setError(e.message));
@@ -298,7 +316,7 @@ function ItemView({ id, meta, reload }) {
     try {
       await api(`/api/items/${id}`, { method: 'DELETE' });
       reload();
-      location.hash = '#/';
+      location.hash = lastListHash;
     } catch (e) {
       notify(e.message);
     }
@@ -366,6 +384,14 @@ function App() {
     }
   }, []);
 
+  useEffect(() => {
+    if (!meta || parseListHash(location.hash)) return;
+    if (location.hash && location.hash !== '#/' && location.hash !== '#') return;
+    const mode = Number(meta.stats?.unread_me || 0) > 0 ? 'inbox' : 'all';
+    history.replaceState(null, '', listHash({ mode, arg: '' }));
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  }, [meta]);
+
   if (error) return html`<div class="notice">${error}<br />Открой приложение из Telegram.</div>`;
   if (!meta) return html`<div class="notice">Загрузка…</div>`;
 
@@ -373,7 +399,12 @@ function App() {
   if (match) return html`<${ItemView} id=${Number(match[1])} meta=${meta} reload=${reload} />`;
   if (hash === '#/new') return html`<${NewItem} />`;
   if (hash === '#/stats') return html`<${Stats} />`;
-  return html`<${Feed} meta=${meta} reload=${reload} />`;
+  const view = parseListHash(hash) || { mode: 'inbox', arg: '' };
+  const onView = next => {
+    const h = listHash(next);
+    if (h !== location.hash) location.hash = h;
+  };
+  return html`<${Feed} meta=${meta} reload=${reload} view=${view} onView=${onView} />`;
 }
 
 render(html`<${App} />`, document.getElementById('app'));

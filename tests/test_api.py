@@ -6,6 +6,7 @@ import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 from inboxbot.db import connect
+from inboxbot.classify import load_rules
 from inboxbot.repo import Repo
 from inboxbot.web.server import create_app
 from test_web import TOKEN, init_data
@@ -164,3 +165,42 @@ def test_body_must_be_json_object(repo):
             assert resp.status == 400
 
     run(scenario)
+
+
+def test_all_mode_hides_archived(repo):
+    a = repo.add_item(kind='note', title='a', note='a', added_by=1)
+    b = repo.add_item(kind='note', title='b', note='b', added_by=1)
+    repo.update_item(b, status='archived', archived_at=1, archived_by=1)
+    assert repo.list_ids('all', '', 1) == [a]
+    assert repo.list_ids('archive', '', 1) == [b]
+
+
+def test_secrets_hide_snippet_in_list_but_not_in_detail(repo):
+    a = repo.add_item(kind='note', title='Пароль от роутера', note='admin: hunter2', added_by=1)
+    repo.set_category(a, 'Секреты', 'manual')
+
+    async def scenario():
+        async with TestClient(TestServer(create_app(repo, TOKEN, rules=load_rules()))) as client:
+            listed = await (await client.get('/api/items?mode=all', headers=auth(1))).json()
+            assert listed['items'][0]['snippet'] == ''
+            detail = await (await client.get(f'/api/items/{a}', headers=auth(1))).json()
+            assert detail['note'] == 'admin: hunter2'
+
+    run(scenario)
+
+
+def test_card_text_hides_secret_content():
+    from inboxbot.ui import card_text
+
+    item = {
+        'id': 1, 'kind': 'note', 'title': 'Пароль', 'domain': None, 'content': '',
+        'description': 'подсказка', 'note': 'admin: hunter2', 'url': None, 'category': 'Секреты',
+        'category_src': 'manual', 'starred': 0, 'status': 'inbox', 'remind_at': None, 'created_at': 0,
+    }
+    text = card_text(item, False, 'Ваня', '📥 Входящие')
+    assert 'Пароль' in text and 'hunter2' not in text and 'подсказка' not in text
+    assert 'Содержимое скрыто' in text
+
+    item['category'] = 'Пометки'
+    text = card_text(item, False, 'Ваня', '📥 Входящие')
+    assert 'hunter2' in text
