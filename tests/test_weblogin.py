@@ -48,8 +48,9 @@ def test_login_sets_cookie_and_opens_api(repo):
             assert meta.status == 200
             assert (await meta.json())['me']['name'] == 'Ваня'
 
+            # Повторный переход с живой сессией просто ведёт в приложение.
             again = await client.get(f'/auth/{raw}', allow_redirects=False)
-            assert again.status == 403
+            assert again.status == 302
 
     asyncio.run(scenario())
 
@@ -104,3 +105,16 @@ def test_versioned_url_strips_trailing_slash():
     from inboxbot.web.server import versioned_url
 
     assert versioned_url('https://example.ts.net/').startswith('https://example.ts.net?v=')
+
+
+def test_used_token_without_session_is_rejected(repo):
+    raw = make_token(repo)
+
+    async def scenario():
+        app = create_app(repo, 'x', cookie_secure=False)
+        async with TestClient(TestServer(app)) as client:
+            assert (await client.get(f'/auth/{raw}', allow_redirects=False)).status == 302
+            client.session.cookie_jar.clear()
+            assert (await client.get(f'/auth/{raw}', allow_redirects=False)).status == 403
+
+    asyncio.run(scenario())

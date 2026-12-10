@@ -88,7 +88,11 @@ def create_app(
     async def login(request: web.Request) -> web.Response:
         repo: Repo = request.app[REPO]
         uid = repo.consume_login_token(_token_hash(request.match_info['token']))
-        if uid is None or repo.get_user(uid) is None:
+        if uid is None:
+            cookie = request.cookies.get(COOKIE_NAME)
+            session = repo.get_session(_token_hash(cookie)) if cookie else None
+            if session and repo.get_user(session['user_id']):
+                raise web.HTTPFound('/')
             return web.Response(
                 text='Ссылка для входа недействительна или истекла. Отправь боту /web ещё раз.',
                 content_type='text/plain',

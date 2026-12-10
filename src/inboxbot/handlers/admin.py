@@ -8,6 +8,7 @@ from aiogram.types import (
     BufferedInputFile,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
+    LinkPreviewOptions,
     Message,
     WebAppInfo,
 )
@@ -92,7 +93,8 @@ async def cmd_start(
         return
     if arg == 'web' and cfg.miniapp_url:
         await message.answer(
-            f'Вход в браузере (ссылка на 10 минут, одноразовая):\n{create_web_link(repo, cfg, tg.id)}'
+            f'Вход в браузере (ссылка на 10 минут, одноразовая):\n{create_web_link(repo, cfg, tg.id)}',
+            link_preview_options=LinkPreviewOptions(is_disabled=True),
         )
         return
     text = HELP + (OWNER_HELP if is_owner(user) else '')
@@ -113,7 +115,8 @@ async def cmd_web(message: Message, repo: Repo, cfg: Settings, user: dict) -> No
     link = create_web_link(repo, cfg, user['tg_id'])
     await message.answer(
         f'Ссылка для входа в браузере, 10 минут и одноразовая:\n{link}\n\n'
-        'После входа браузер работает как обычное приложение.'
+        'После входа браузер работает как обычное приложение.',
+        link_preview_options=LinkPreviewOptions(is_disabled=True),
     )
 
 
