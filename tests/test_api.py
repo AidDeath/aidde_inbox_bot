@@ -276,3 +276,20 @@ def test_webapp_serves_favicon(repo):
                 assert resp.headers['Content-Type'].startswith('image'), path
 
     asyncio.run(scenario())
+
+
+def test_link_first_message_shows_url_in_note_text():
+    from inboxbot.ui import card_text
+
+    base = {
+        'id': 1, 'kind': 'link', 'title': 'Заголовок страницы', 'domain': 'example.com',
+        'content': '', 'description': '', 'category': None, 'category_src': None,
+        'starred': 0, 'status': 'inbox', 'remind_at': None, 'created_at': 0, 'password_hash': None,
+    }
+    first = dict(base, url='https://example.com/a', note='https://example.com/a\nкомментарий')
+    text = card_text(first, False, 'Ваня', '📥 Входящие')
+    assert 'https://example.com/a' in text and 'комментарий' in text
+
+    inside = dict(base, url='https://example.com/b', note='Смотри https://example.com/b')
+    text = card_text(inside, False, 'Ваня', '📥 Входящие')
+    assert 'https://example.com/b' not in text and 'Смотри' in text
