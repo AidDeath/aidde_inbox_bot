@@ -25,6 +25,7 @@ class Category:
     domains: list[str] = field(default_factory=list)
     keywords: list[str] = field(default_factory=list)
     icon: str = ''
+    aliases: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -51,6 +52,7 @@ def load_rules(path: Path = RULES_FILE) -> Rules:
             [d.lower() for d in spec.get('domains', [])],
             [k.lower() for k in spec.get('keywords', [])],
             str(spec.get('icon', '')),
+            [a.casefold() for a in spec.get('aliases', [])],
         )
         for name, spec in data.get('categories', {}).items()
     ]
@@ -64,7 +66,7 @@ def hashtags(text: str) -> list[str]:
 def hashtag_category(rules: Rules, name: str) -> str | None:
     key = name.casefold().lstrip('#')
     for cat in rules.categories:
-        if cat.name.casefold() == key:
+        if cat.name.casefold() == key or key in cat.aliases:
             return cat.name
     return None
 

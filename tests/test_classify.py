@@ -44,7 +44,8 @@ def repo(tmp_path):
 def test_shipped_rules_file_loads():
     rules = load_rules()
     assert rules.names == [
-        'Планы', 'Секреты', 'Медиа', 'Покупки', 'Авто', 'Фильмы', 'Книги', 'Музыка', 'Пометки', 'Напоминания'
+        'Планы', 'Секреты', 'Медиа', 'Покупки', 'IT пометки', 'Авто', 'Фильмы', 'Книги', 'Музыка', 'Пометки',
+        'Напоминания',
     ]
     assert rules.kinds.get('photo') == 'Медиа'
     assert 'note' not in rules.kinds
@@ -56,6 +57,17 @@ def test_hashtag_wins_and_is_case_insensitive():
     assert rule_category(shipped, item) == ('Фильмы', 'hashtag')
     assert hashtag_category(shipped, '#Книги') == 'Книги'
     assert hashtag_category(shipped, 'сериалы') is None
+
+
+def test_it_category_by_domain_keyword_and_alias():
+    shipped = load_rules()
+    repo = {'kind': 'link', 'domain': 'github.com', 'title': 'repo', 'description': '', 'note': ''}
+    assert rule_category(shipped, repo) == ('IT пометки', 'rule')
+    note = {'kind': 'note', 'domain': '', 'title': 'Упал сервер', 'description': '', 'note': 'Упал сервер, смотрю логи'}
+    assert rule_category(shipped, note) == ('IT пометки', 'rule')
+    assert hashtag_category(shipped, '#it') == 'IT пометки'
+    assert hashtag_category(shipped, 'айти') == 'IT пометки'
+    assert hashtag_category(shipped, '#IT') == 'IT пометки'
 
 
 def test_auto_category_rules():

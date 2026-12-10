@@ -27,6 +27,12 @@ icon = "🛒"
 domains = ["ozon.ru", "wildberries.ru", "aliexpress.ru", "market.yandex.ru", "amazon.com"]
 keywords = ["купить", "цена", "заказ", "скидк", "доставк"]
 
+[categories."IT пометки"]
+icon = "💻"
+aliases = ["it", "айти", "ит"]
+domains = ["github.com", "gitlab.com", "stackoverflow.com", "pypi.org", "npmjs.com", "developer.mozilla.org", "hub.docker.com"]
+keywords = ["сервер", "база данных", "баг", "деплой", "api", "sql", "docker", "linux", "python", "javascript", "github", "gitlab", "ошибка", "логи", "конфиг"]
+
 [categories."Авто"]
 icon = "🚗"
 domains = ["auto.ru", "drive2.ru", "drom.ru", "kolesa.ru"]
