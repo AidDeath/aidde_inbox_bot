@@ -84,3 +84,23 @@ def test_presets_are_in_the_future_and_sorted_by_use():
     assert all(when > NOW for _, _, when in items)
     assert items[1][2] == at(2026, 3, 11, 9, 0)
     assert items[3][2] == at(2026, 3, 16, 9, 0)
+
+
+@pytest.mark.parametrize(
+    'text, expected',
+    [
+        ('Через три минуты напомни сделать отчёт.', at(2026, 3, 10, 8, 3)),
+        ('через двадцать пять минут', at(2026, 3, 10, 8, 25)),
+        ('через одну минуту', at(2026, 3, 10, 8, 1)),
+        ('через минуту', at(2026, 3, 10, 8, 1)),
+        ('через два дня', at(2026, 3, 12, 8, 0)),
+        ('через день', at(2026, 3, 11, 8, 0)),
+        ('через десять часов', at(2026, 3, 10, 18, 0)),
+    ],
+)
+def test_word_numerals(text, expected):
+    assert parse_reminder(text, NOW) == expected
+
+
+def test_nonsense_number_word_is_not_parsed():
+    assert parse_reminder('через несколько минут', NOW) is None

@@ -4,9 +4,36 @@ from datetime import datetime, time as dtime, timedelta
 URL = re.compile(r'https?://\S+')
 
 INTERVAL = re.compile(
-    r'\bчерез\s+(?:(полчас\w*)|(полтора\s+часа)|(\d+)\s*(минут\w*|час\w*|дн\w*|день|недел\w*|месяц\w*)|час)\b',
+    r'\bчерез\s+(?:(полчас\w*)|(полтора\s+часа)'
+    r'|(?:(?P<num>\d+|[а-яё]+(?:\s+[а-яё]+)?)\s+)?'
+    r'(?P<unit>минут\w*|мин\w*|час\w*|дн\w*|день|недел\w*|месяц\w*))\b',
     re.IGNORECASE,
 )
+
+NUMBER_WORDS = {
+    'ноль': 0, 'один': 1, 'одна': 1, 'одно': 1, 'одну': 1, 'два': 2, 'две': 2, 'три': 3, 'четыре': 4,
+    'пять': 5, 'шесть': 6, 'семь': 7, 'восемь': 8, 'девять': 9, 'десять': 10,
+    'одиннадцать': 11, 'двенадцать': 12, 'тринадцать': 13, 'четырнадцать': 14,
+    'пятнадцать': 15, 'шестнадцать': 16, 'семнадцать': 17, 'восемнадцать': 18,
+    'девятнадцать': 19, 'двадцать': 20, 'тридцать': 30, 'сорок': 40,
+    'пятьдесят': 50, 'шестьдесят': 60, 'семьдесят': 70, 'восемьдесят': 80,
+    'девяносто': 90, 'сто': 100,
+}
+
+
+def parse_amount(raw: str | None) -> int | None:
+    """'3' или 'двадцать пять' → число. None, если это не числительное."""
+    if not raw:
+        return None
+    raw = raw.strip().lower()
+    if raw.isdigit():
+        return int(raw)
+    total = 0
+    for word in raw.split():
+        if word not in NUMBER_WORDS:
+            return None
+        total += NUMBER_WORDS[word]
+    return total or None
 DATE_DOT = re.compile(r'(?<![\d.])(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?(?![\d.])')
 DATE_WORD = re.compile(
     r'(?<!\d)(\d{1,2})\s+'
@@ -101,19 +128,20 @@ def parse_reminder(text: str, now: datetime) -> datetime | None:
             return now + timedelta(minutes=30)
         if m.group(2):
             return now + timedelta(minutes=90)
-        if m.group(3):
-            amount = int(m.group(3))
-            unit = m.group(4).lower()
-            if unit.startswith('минут'):
-                return now + timedelta(minutes=amount)
-            if unit.startswith('час'):
-                return now + timedelta(hours=amount)
-            if unit.startswith('недел'):
-                return now + timedelta(weeks=amount)
-            if unit.startswith('месяц'):
-                return now + timedelta(days=30 * amount)
-            return now + timedelta(days=amount)
-        return now + timedelta(hours=1)
+        raw_num = m.group('num')
+        amount = 1 if raw_num is None else parse_amount(raw_num)
+        if amount is None:
+            return None
+        unit = m.group('unit').lower()
+        if unit.startswith(('минут', 'мин')):
+            return now + timedelta(minutes=amount)
+        if unit.startswith('час'):
+            return now + timedelta(hours=amount)
+        if unit.startswith('недел'):
+            return now + timedelta(weeks=amount)
+        if unit.startswith('месяц'):
+            return now + timedelta(days=30 * amount)
+        return now + timedelta(days=amount)
 
     found = _time(text, allow_bare_hour=False)
     hour, minute = found if found else (None, None)
