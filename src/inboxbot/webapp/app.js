@@ -91,9 +91,10 @@ function Card({ item, selecting, checked, onToggle }) {
       <div class="chips">${badges.map(b => html`<span class="badge">${b}</span>`)}</div>
     </div>`;
   if (selecting) {
-    return html`<div class="card ${item.read ? 'read' : ''} ${checked ? 'checked' : ''}" onClick=${onToggle}>${body}</div>`;
+    const dim = item.archived ? 'archived' : '';
+    return html`<div class="card ${dim} ${checked ? 'checked' : ''}" onClick=${onToggle}>${body}</div>`;
   }
-  return html`<a class="card ${item.read ? 'read' : ''}" href="#/item/${item.id}">${body}</a>`;
+  return html`<a class="card ${item.archived ? 'archived' : ''}" href="#/item/${item.id}">${body}</a>`;
 }
 
 function Feed({ meta, reload, view, onView }) {
