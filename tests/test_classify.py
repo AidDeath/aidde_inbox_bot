@@ -43,7 +43,9 @@ def repo(tmp_path):
 
 def test_shipped_rules_file_loads():
     rules = load_rules()
-    assert rules.names == ['Планы', 'Секреты', 'Медиа', 'Покупки', 'Фильмы', 'Книги', 'Музыка', 'Пометки', 'Напоминания']
+    assert rules.names == [
+        'Планы', 'Секреты', 'Медиа', 'Покупки', 'Авто', 'Фильмы', 'Книги', 'Музыка', 'Пометки', 'Напоминания'
+    ]
     assert rules.kinds.get('photo') == 'Медиа'
     assert rules.kinds.get('note') == 'Пометки'
 
@@ -54,6 +56,15 @@ def test_hashtag_wins_and_is_case_insensitive():
     assert rule_category(shipped, item) == ('Фильмы', 'hashtag')
     assert hashtag_category(shipped, '#Книги') == 'Книги'
     assert hashtag_category(shipped, 'сериалы') is None
+
+
+def test_auto_category_rules():
+    shipped = load_rules()
+    note = {'kind': 'note', 'domain': '', 'title': 'Замена масла', 'description': '', 'note': 'Пробег 120 тыс, техосмотр в марте'}
+    assert rule_category(shipped, note) == ('Авто', 'rule')
+    site = {'kind': 'link', 'domain': 'drive2.ru', 'title': 'Бортжурнал', 'description': '', 'note': ''}
+    assert rule_category(shipped, site) == ('Авто', 'rule')
+    assert shipped.icon('Авто') == '🚗'
 
 
 def test_shipped_domain_and_kind_rules():

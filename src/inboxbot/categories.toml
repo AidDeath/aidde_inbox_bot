@@ -27,6 +27,11 @@ icon = "🛒"
 domains = ["ozon.ru", "wildberries.ru", "aliexpress.ru", "market.yandex.ru", "amazon.com"]
 keywords = ["купить", "цена", "заказ", "скидк", "доставк"]
 
+[categories."Авто"]
+icon = "🚗"
+domains = ["auto.ru", "drive2.ru", "drom.ru", "kolesa.ru"]
+keywords = ["авто", "автомоб", "машин", "двигател", "техосмотр", "осаго", "каско", "штраф", "заправк", "бензин", "дизел", "парковк", "запчаст", "vin"]
+
 [categories."Фильмы"]
 icon = "🎬"
 domains = ["kinopoisk.ru", "imdb.com", "themoviedb.org", "ivi.ru", "okko.tv", "netflix.com"]
