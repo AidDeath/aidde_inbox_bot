@@ -106,7 +106,7 @@ def create_app(
             samesite='Lax',
             path='/',
         )
-        return response
+        raise response
 
     async def info(_: web.Request) -> web.Response:
         return web.json_response({'bot_username': bot_username})
