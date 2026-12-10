@@ -158,3 +158,5 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
     conn.execute('CREATE INDEX IF NOT EXISTS items_category ON items(category)')
     # Разблокировка больше не хранится: старые записи не нужны.
     conn.execute('DROP TABLE IF EXISTS unlocks')
+    # Категория «Напоминания» убрана, её записи переезжают в «Планы».
+    conn.execute("UPDATE items SET category='Планы', category_src='manual' WHERE category='Напоминания'")

@@ -45,7 +45,6 @@ def test_shipped_rules_file_loads():
     rules = load_rules()
     assert rules.names == [
         'Планы', 'Секреты', 'Медиа', 'Покупки', 'IT пометки', 'Авто', 'Фильмы', 'Книги', 'Музыка', 'Пометки',
-        'Напоминания',
     ]
     assert rules.kinds.get('photo') == 'Медиа'
     assert 'note' not in rules.kinds
@@ -194,3 +193,17 @@ def test_legacy_tags_become_categories(tmp_path):
     assert r.legacy_tag_pairs() is None
     assert conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE name='item_tags'").fetchone()[0] == 0
     sqlite3.connect(path).close()
+
+
+def test_reminders_category_is_merged_into_plans(tmp_path):
+    path = tmp_path / 'merge.db'
+    conn = connect(path)
+    conn.execute(
+        "INSERT INTO items (kind, title, note, category, category_src, added_by, created_at) "
+        "VALUES ('note','x','x','Напоминания','manual',1,0)"
+    )
+    conn.close()
+
+    conn = connect(path)
+    row = conn.execute("SELECT category, category_src FROM items").fetchone()
+    assert (row[0], row[1]) == ('Планы', 'manual')
