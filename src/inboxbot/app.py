@@ -44,6 +44,8 @@ async def run() -> None:
     )
     repo = Repo(connect(cfg.db_path))
     set_shared_reads(cfg.shared_reads)
+    if cfg.shared_reads:
+        repo.migrate_reads_to_shared()
     if cfg.owner_id:
         repo.ensure_owner(cfg.owner_id)
 

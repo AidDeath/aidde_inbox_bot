@@ -120,3 +120,24 @@ def test_shared_reads_close_item_for_everyone(repo):
         assert repo.list_ids('inbox', '', 1) == [iid]
     finally:
         repo_module.set_shared_reads(False)
+
+
+def test_shared_reads_migration_runs_once(repo):
+    from inboxbot import repo as repo_module
+
+    a = repo.add_item(kind='note', title='a', note='a', added_by=1)
+    b = repo.add_item(kind='note', title='b', note='b', added_by=1)
+    repo.set_read(a, 1, True)  # старая персональная отметка
+
+    repo_module.set_shared_reads(True)
+    try:
+        repo.migrate_reads_to_shared()
+        assert repo.is_read(a, 1) and repo.is_read(a, 2)
+        assert not repo.is_read(b, 1)
+
+        # Сняли отметку и перезапустились: миграция больше не возвращает её.
+        repo.set_read(a, 1, False)
+        repo.migrate_reads_to_shared()
+        assert not repo.is_read(a, 1)
+    finally:
+        repo_module.set_shared_reads(False)

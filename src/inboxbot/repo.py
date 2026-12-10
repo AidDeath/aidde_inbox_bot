@@ -284,6 +284,19 @@ class Repo:
     def created_since(self, ts: int) -> list[int]:
         return [r[0] for r in self.c.execute('SELECT created_at FROM items WHERE created_at>=?', (ts,)).fetchall()]
 
+    def migrate_reads_to_shared(self) -> None:
+        """Однократно переносит персональные отметки в общую. Повторный запуск не нужен."""
+        if self.get_meta('shared_reads_migrated'):
+            return
+        self.c.execute(
+            'UPDATE items SET read_at=('
+            'SELECT MIN(r.read_at) FROM reads r WHERE r.item_id=items.id'
+            ') WHERE read_at IS NULL AND EXISTS ('
+            'SELECT 1 FROM reads r WHERE r.item_id=items.id'
+            ')'
+        )
+        self.set_meta('shared_reads_migrated', '1')
+
     def reads_since(self, ts: int) -> int:
         if _shared_reads:
             return self._scalar('SELECT COUNT(*) FROM items WHERE read_at>=?', (ts,))
