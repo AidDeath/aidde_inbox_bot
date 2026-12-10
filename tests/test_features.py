@@ -150,3 +150,39 @@ def test_ocr_picks_installed_languages(monkeypatch):
         assert ocr.languages() == 'rus+eng'
     finally:
         ocr.languages.cache_clear()
+
+
+def test_link_title_uses_message_text(repo):
+    item, created = create_text_item(repo, load_rules(), 1, 'Смотри https://example.com/x — интересно')
+    assert created and item['kind'] == 'link'
+    assert item['title'] == 'Смотри — интересно'
+
+
+def test_page_title_does_not_override_user_text(repo, monkeypatch):
+    from inboxbot import items
+    from inboxbot.fetch import Preview
+
+    item, _ = create_text_item(repo, load_rules(), 1, 'Заметка про https://example.com/y')
+    assert item['title'] == 'Заметка про'
+
+    async def fake_preview(url):
+        return Preview(title='Страница сайта', description='d', content='c', domain='example.com')
+
+    monkeypatch.setattr(items, 'fetch_preview', fake_preview)
+    asyncio.run(items.fetch_link(repo, load_rules(), item['id']))
+    assert repo.get_item(item['id'])['title'] == 'Заметка про'
+
+
+def test_bare_link_still_gets_page_title(repo, monkeypatch):
+    from inboxbot import items
+    from inboxbot.fetch import Preview
+
+    item, _ = create_text_item(repo, load_rules(), 1, 'https://example.com/z')
+    assert item['title'] == 'https://example.com/z'
+
+    async def fake_preview(url):
+        return Preview(title='Страница сайта', description='', content='', domain='example.com')
+
+    monkeypatch.setattr(items, 'fetch_preview', fake_preview)
+    asyncio.run(items.fetch_link(repo, load_rules(), item['id']))
+    assert repo.get_item(item['id'])['title'] == 'Страница сайта'

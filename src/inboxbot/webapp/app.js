@@ -460,8 +460,12 @@ function ItemView({ id, meta, reload }) {
           <button onClick=${() => { setDraft(item.note || item.title || ''); setEditing(true); }}>✏️ Изменить текст</button>
         </div>`}
 
-      ${!hidden && !editing && item.note && item.kind !== 'link'
-        ? html`<div class="note">${item.note}</div>` : null}
+      ${!hidden && !editing && (item.kind === 'link'
+        ? item.note.replace(/https?:\/\/\S+/g, '').trim()
+        : item.note)
+        ? html`<div class="note">${item.kind === 'link'
+            ? item.note.replace(/https?:\/\/\S+/g, '').trim()
+            : item.note}</div>` : null}
       ${!hidden && item.content ? html`<${Reader} text=${item.content} />` : null}
     </main>`;
 }

@@ -24,12 +24,17 @@ def create_text_item(repo: Repo, rules: Rules, uid: int, text: str) -> tuple[dic
         existing = repo.get_item_by_hash(url_hash(url))
         if existing:
             return existing, False
+        # Заголовок — текст сообщения без самой ссылки; URL остаётся запасным вариантом.
+        body = text
+        for found in urls:
+            body = body.replace(found, ' ')
+        own = ' '.join(body.split())
         iid = repo.add_item(
             kind='link',
             url=url,
             url_hash=url_hash(url),
             domain=domain_of(url),
-            title=url,
+            title=trunc(own.splitlines()[0], 120) if own else url,
             note=text,
             added_by=uid,
         )
@@ -50,7 +55,9 @@ async def fetch_link(repo: Repo, rules: Rules, iid: int) -> str | None:
         preview = None
     title = None
     if preview is not None:
-        title = preview.title or item['title']
+        # Если человек написал свой текст, его заголовок не перезаписываем названием страницы.
+        own_text = bool(item['title']) and item['title'] != item['url']
+        title = item['title'] if own_text else (preview.title or item['title'])
         repo.update_item(
             iid,
             title=title,

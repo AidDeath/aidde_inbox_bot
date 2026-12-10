@@ -121,6 +121,8 @@ def card_text(
         if item['description']:
             lines += ['', f"<i>{esc(trunc(item['description'], 400))}</i>"]
         note = (item['note'] or '').strip()
+        if item['kind'] == 'link' and item['url']:
+            note = ' '.join(re.sub(r'https?://\S+', ' ', note).split())
         if note and note != (item['url'] or ''):
             if item['kind'] == 'note':
                 lines += ['', esc(trunc(note, 800))]
