@@ -21,7 +21,7 @@ PUBLIC_PATHS = {'/api/health'}
 ASSETS = ('index.html', 'app.js', 'api.js', 'style.css')
 
 
-def _assets_version() -> str:
+def assets_version() -> str:
     stamps = []
     for name in ASSETS:
         st = (WEBAPP_DIR / name).stat()
@@ -73,7 +73,7 @@ def create_app(
 
     async def index(_: web.Request) -> web.Response:
         html = (WEBAPP_DIR / 'index.html').read_text(encoding='utf-8')
-        return web.Response(text=html.replace('__V__', _assets_version()), content_type='text/html')
+        return web.Response(text=html.replace('__V__', assets_version()), content_type='text/html')
 
     @web.middleware
     async def no_stale_cache(request: web.Request, handler):
@@ -110,3 +110,11 @@ async def start_api(
     await web.TCPSite(runner, host, port).start()
     log.info('API listening on %s:%s', host, port)
     return runner
+
+
+def versioned_url(base: str) -> str:
+    """Добавляет версию к адресу Mini App, чтобы Telegram не показывал старую страницу из кеша."""
+    if not base:
+        return base
+    sep = '&' if '?' in base else '?'
+    return f'{base}{sep}v={assets_version()}'

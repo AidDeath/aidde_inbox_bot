@@ -13,6 +13,7 @@ from aiogram.types import (
 
 from ..config import Settings
 from ..export import export_parts
+from ..web.server import versioned_url
 from ..repo import Repo, now
 from ..ui import esc
 
@@ -95,7 +96,9 @@ async def cmd_app(message: Message, cfg: Settings) -> None:
         await message.answer('Mini App не настроен: задай MINIAPP_URL в .env')
         return
     kb = InlineKeyboardMarkup(
-        inline_keyboard=[[InlineKeyboardButton(text='📱 Открыть инбокс', web_app=WebAppInfo(url=cfg.miniapp_url))]]
+        inline_keyboard=[
+            [InlineKeyboardButton(text='📱 Открыть инбокс', web_app=WebAppInfo(url=versioned_url(cfg.miniapp_url)))]
+        ]
     )
     await message.answer('Инбокс в приложении:', reply_markup=kb)
 

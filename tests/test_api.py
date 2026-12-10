@@ -233,3 +233,11 @@ def test_webapp_assets_are_versioned_and_not_cached_stale(repo):
             assert js.headers['Cache-Control'] == 'no-cache'
 
     asyncio.run(scenario())
+
+
+def test_miniapp_url_carries_asset_version():
+    from inboxbot.web.server import versioned_url
+
+    url = versioned_url('https://example.ts.net')
+    assert url.startswith('https://example.ts.net?v=')
+    assert '?v=' in versioned_url('https://example.ts.net/?x=1') or '&v=' in versioned_url('https://example.ts.net/?x=1')

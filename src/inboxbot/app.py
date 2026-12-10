@@ -14,7 +14,7 @@ from .handlers import routers
 from .jobs import run_jobs
 from .repo import Repo
 from .transcribe import set_model_dir
-from .web.server import start_api
+from .web.server import start_api, versioned_url
 
 COMMANDS = [
     BotCommand(command='inbox', description='Непрочитанное'),
@@ -60,7 +60,7 @@ async def run() -> None:
     await bot.set_my_commands(COMMANDS)
     if cfg.miniapp_url:
         await bot.set_chat_menu_button(
-            menu_button=MenuButtonWebApp(text='Инбокс', web_app=WebAppInfo(url=cfg.miniapp_url))
+            menu_button=MenuButtonWebApp(text='Инбокс', web_app=WebAppInfo(url=versioned_url(cfg.miniapp_url)))
         )
     job = asyncio.create_task(run_jobs(bot, repo, cfg))
     api = await start_api(
