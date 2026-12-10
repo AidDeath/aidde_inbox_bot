@@ -5,6 +5,15 @@ from typing import Any
 
 WORD = re.compile(r'\w+')
 
+# Общая отметка «разобрано»: если включена, прочтение одним участником
+# закрывает запись для всех. Значение задаётся при старте из настроек.
+_shared_reads = False
+
+
+def set_shared_reads(on: bool) -> None:
+    global _shared_reads
+    _shared_reads = bool(on)
+
 
 def now() -> int:
     return int(time.time())
@@ -207,9 +216,15 @@ class Repo:
     # reads
 
     def is_read(self, iid: int, uid: int) -> bool:
+        if _shared_reads:
+            row = self._row('SELECT read_at FROM items WHERE id=?', (iid,))
+            return bool(row and row['read_at'])
         return self._row('SELECT 1 FROM reads WHERE item_id=? AND user_id=?', (iid, uid)) is not None
 
     def set_read(self, iid: int, uid: int, on: bool) -> None:
+        if _shared_reads:
+            self.c.execute('UPDATE items SET read_at=? WHERE id=?', (now() if on else None, iid))
+            return
         if on:
             self.c.execute('INSERT OR IGNORE INTO reads (item_id, user_id, read_at) VALUES (?,?,?)', (iid, uid, now()))
         else:
@@ -230,11 +245,18 @@ class Repo:
         if mode == 'search':
             return self.search_ids(arg)
         if mode == 'inbox':
-            sql = (
-                "SELECT id FROM items WHERE status='inbox' AND id NOT IN "
-                "(SELECT item_id FROM reads WHERE user_id=?) ORDER BY created_at DESC, id DESC"
-            )
-            args: tuple = (uid,)
+            if _shared_reads:
+                sql = (
+                    "SELECT id FROM items WHERE status='inbox' AND read_at IS NULL "
+                    'ORDER BY created_at DESC, id DESC'
+                )
+                args: tuple = ()
+            else:
+                sql = (
+                    "SELECT id FROM items WHERE status='inbox' AND id NOT IN "
+                    "(SELECT item_id FROM reads WHERE user_id=?) ORDER BY created_at DESC, id DESC"
+                )
+                args = (uid,)
         elif mode == 'all':
             sql, args = "SELECT id FROM items WHERE status='inbox' ORDER BY created_at DESC, id DESC", ()
         elif mode == 'star':
@@ -263,6 +285,8 @@ class Repo:
         return [r[0] for r in self.c.execute('SELECT created_at FROM items WHERE created_at>=?', (ts,)).fetchall()]
 
     def reads_since(self, ts: int) -> int:
+        if _shared_reads:
+            return self._scalar('SELECT COUNT(*) FROM items WHERE read_at>=?', (ts,))
         return self._scalar('SELECT COUNT(*) FROM reads WHERE read_at>=?', (ts,))
 
     def stats(self, uid: int) -> dict[str, Any]:

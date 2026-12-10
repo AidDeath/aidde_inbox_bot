@@ -144,6 +144,7 @@ MIGRATIONS = {
         ('remind_by', 'INTEGER'),
         ('password_hash', 'TEXT'),
         ('storage_path', 'TEXT'),
+        ('read_at', 'INTEGER'),
     ],
 }
 

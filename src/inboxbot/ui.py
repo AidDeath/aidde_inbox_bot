@@ -28,7 +28,7 @@ KIND_ICON = {
 }
 SECRET_CATEGORY = 'Секреты'
 SOURCE_LABEL = {'rule': ' (авто)', 'model': ' (авто)', 'hashtag': ' (хэштег)'}
-MODE_LABEL = {'inbox': '📥 Входящие', 'all': '📚 Все', 'star': '⭐ Избранное', 'archive': '🗄 Архив'}
+MODE_LABEL = {'inbox': '📥 Разобрать', 'all': '📚 Все', 'star': '⭐ Избранное', 'archive': '🗄 Архив'}
 UNITS = {'h': 3600, 'ч': 3600, 'd': 86400, 'д': 86400, 'w': 604800, 'н': 604800}
 PAGE_LIMIT = 3300
 PIECE = 600

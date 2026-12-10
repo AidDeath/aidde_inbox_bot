@@ -12,13 +12,13 @@ from .config import Settings
 from .db import connect
 from .handlers import routers
 from .jobs import run_jobs
-from .repo import Repo
+from .repo import Repo, set_shared_reads
 from .storage import set_root
 from .transcribe import set_model_dir
 from .web.server import start_api, versioned_url
 
 COMMANDS = [
-    BotCommand(command='inbox', description='Непрочитанное'),
+    BotCommand(command='inbox', description='Разобрать'),
     BotCommand(command='all', description='Всё'),
     BotCommand(command='star', description='Избранное'),
     BotCommand(command='archive', description='Архив'),
@@ -43,6 +43,7 @@ async def run() -> None:
         format='%(asctime)s %(levelname)s %(name)s: %(message)s',
     )
     repo = Repo(connect(cfg.db_path))
+    set_shared_reads(cfg.shared_reads)
     if cfg.owner_id:
         repo.ensure_owner(cfg.owner_id)
 

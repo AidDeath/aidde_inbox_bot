@@ -102,3 +102,21 @@ def test_parse_duration():
     assert parse_duration('3d') == 3 * 86400
     assert parse_duration('2ч') == 7200
     assert parse_duration('soon') is None
+
+
+def test_shared_reads_close_item_for_everyone(repo):
+    from inboxbot import repo as repo_module
+
+    repo_module.set_shared_reads(True)
+    try:
+        iid = repo.add_item(kind='note', title='a', note='a', added_by=1)
+        repo.set_read(iid, 1, True)
+        assert repo.is_read(iid, 1) and repo.is_read(iid, 2)
+        assert repo.list_ids('inbox', '', 2) == []
+        assert repo.reads_since(0) == 1
+
+        repo.set_read(iid, 2, False)
+        assert not repo.is_read(iid, 1)
+        assert repo.list_ids('inbox', '', 1) == [iid]
+    finally:
+        repo_module.set_shared_reads(False)

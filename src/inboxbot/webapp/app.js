@@ -6,7 +6,7 @@ import { api, fileUrl, uploadFile, tg, inTelegram, notify, confirmAsync } from '
 const html = htm.bind(h);
 
 const MODES = [
-  ['inbox', 'Входящие'],
+  ['inbox', 'Разобрать'],
   ['all', 'Все'],
   ['star', '★'],
   ['archive', 'Архив'],
